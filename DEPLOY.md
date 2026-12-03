@@ -167,17 +167,25 @@ Skip this until an app stores images in R2 (Meridian Underground's gallery is th
 `/api/notify` (`ARCHITECTURE.md` §12) emails the admin through [Resend](https://resend.com). The site runs fine without it: the endpoint returns `503` until these steps are done. Do them after the mailboxes in `EMAIL.md` Part 1 exist, so the admin address and `notify@` can receive mail.
 
 1. **Create a Resend account** at https://resend.com/signup. The free plan is enough (3,000 emails a month, 100 a day). Turn on two-factor authentication under account settings.
-2. **Add the domain: Resend → Domains → Add Domain → `connor.works`.** Pick the region closest to Railway's (e.g. `us-east-1` for a US region). Resend shows three or four records:
+2. **Add the domain: Resend → Domains → Add Domain → `connor.works`.** Pick the region closest to Railway's (e.g. `us-east-1` for a US region). Leave the Return-Path subdomain at its default, `send`: it can't be changed later without deleting and re-adding the domain. Then open the domain's **Records** tab. The exact names and values come from there; copy and paste them rather than retyping.
 
-   | Type | Name | What it is |
-   |---|---|---|
-   | TXT | `resend._domainkey` | DKIM key: proves the mail is from connor.works |
-   | MX | `send` | Where bounce reports go |
-   | TXT | `send` | SPF for the `send` subdomain |
-   | TXT | `_dmarc` | Suggested DMARC record. **Skip it**: `_dmarc` already exists from `EMAIL.md` §1.6 |
+   | Section in Resend | Type | Name | What it is |
+   |---|---|---|---|
+   | Domain verification (DKIM) | TXT | `resend._domainkey` | DKIM key: proves the mail is from connor.works |
+   | Enable Sending | CNAME | `send` | Return-Path: where bounce reports go, and SPF for this subdomain |
+   | Enable Sending | CNAME | `rsend` | The same for Resend's fallback sending server |
+   | DMARC (suggested) | TXT | `_dmarc` | **Skip it**: `_dmarc` already exists from `EMAIL.md` §1.6 |
 
-   Add the first three in **Cloudflare → DNS → Records**, copying each value exactly, all **DNS only**. Resend may offer to add them for you through Cloudflare ("Auto configure"); that's fine, but check afterwards that it didn't add or replace a root SPF or `_dmarc` record. Those belong to `EMAIL.md`.
-3. **Click Verify** on the domain in Resend and wait for **Verified** (usually minutes, at most a few hours). `dig TXT resend._domainkey.connor.works +short` should return the key.
+   Add everything except DMARC in **Cloudflare → DNS → Records**, all **DNS only** (grey cloud). Proxied records never verify. If the Records tab shows an **MX and a TXT on `send`** instead of the two CNAMEs, your domain uses Resend's older format: add those instead. They do the same job.
+
+   A CNAME can't share a name with any other record, so if Cloudflare refuses one, look for a leftover MX or TXT on `send` and delete it. Never change the root SPF or `_dmarc` records for Resend; those belong to `EMAIL.md`.
+3. **Click Verify** on the domain in Resend and wait for **Verified** (usually within 15 minutes; DNS can take up to 72 hours, after which use **Restart verification**). Each CNAME verifies on its own: **Partially verified** means one is missing or wrong. Sending still works, but without the fallback server, so fix it. Check from your Mac:
+
+   ```sh
+   dig TXT resend._domainkey.connor.works +short   # the DKIM key
+   dig CNAME send.connor.works +short               # the target Resend showed
+   dig CNAME rsend.connor.works +short
+   ```
 4. **Create the API key: Resend → API Keys → Create API Key.** Name it `main-site`, permission **Sending access**, domain **connor.works**. Resend shows the key (`re_…`) **once**. Save it in your password manager.
 5. **Set the variables on `main-site`** in Railway, then click **Deploy**:
 

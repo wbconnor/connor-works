@@ -131,7 +131,7 @@ Don't skip ahead to `p=reject`: if something legitimate fails (say, a new servic
 
 The apps send through Resend: `/api/notify` today (`ARCHITECTURE.md` §12), and later mail to users such as RSVP confirmations. Setup is in `DEPLOY.md` §1.9. How it fits with Purelymail:
 
-- **Resend's DNS records don't clash with Purelymail's.** Resend adds a DKIM TXT at `resend._domainkey`, plus an MX and an SPF TXT on the `send` subdomain (for bounces). Leave the root SPF alone: it only lists Purelymail, and Resend's mail passes DMARC through its own DKIM signature and its `send.connor.works` SPF.
+- **Resend's DNS records don't clash with Purelymail's.** Resend adds a DKIM TXT at `resend._domainkey`, plus CNAMEs on the `send` and `rsend` subdomains for bounces (older Resend domains use an MX and an SPF TXT on `send` instead). Leave the root SPF alone: it only lists Purelymail, and Resend's mail passes DMARC through its own DKIM signature and its `send.connor.works` SPF.
 - **Keep Resend sending-only.** Leave its inbound ("receiving") feature off, because it needs the root MX.
 - **Sender addresses:** send from addresses that exist in Purelymail (`notify@`, `hello@`), or set a `reply_to` that does. Otherwise a user who hits Reply gets a bounce.
 - **Use one API key per app,** with **Sending access** and limited to the `connor.works` domain. That way a leaked key can only send mail and can be revoked without touching the other apps.
@@ -190,11 +190,11 @@ The complete set of mail records when everything in this guide is set up. Values
 | CNAME | `purelymail2._domainkey` | `key2.dkimroot.purelymail.com` | Purelymail |
 | CNAME | `purelymail3._domainkey` | `key3.dkimroot.purelymail.com` | Purelymail |
 | TXT | `resend._domainkey` | `<DKIM key from Resend>` | Resend |
-| MX | `send` | `<feedback host from Resend>` (10) | Resend |
-| TXT | `send` | `v=spf1 include:amazonses.com ~all` (as shown by Resend) | Resend |
+| CNAME | `send` | `<target from Resend>` | Resend |
+| CNAME | `rsend` | `<target from Resend>` | Resend |
 | TXT | `_dmarc` | `v=DMARC1; p=<none→quarantine→reject>; rua=mailto:<…>` | You |
 
-All DNS only.
+All DNS only. Domains added to Resend before about August 2026 have an MX and a TXT on `send` instead of the two CNAMEs.
 
 ### 4.2 Troubleshooting
 
