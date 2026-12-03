@@ -14,6 +14,7 @@ Step-by-step instructions for deploying connor.works to Railway. `ARCHITECTURE.m
 | Domain registration (`connor.works`) | Namecheap |
 | DNS, the `www` redirect, `img.connor.works` (R2 images) | Cloudflare (Namecheap's nameservers point here) |
 | Apps and Postgres | Railway, one project named `connor-works` |
+| Mailboxes (`@connor.works`) and app-sent mail | Purelymail and Resend (`EMAIL.md`) |
 | Code | GitHub, one repo per app plus `wbconnor/connor-works-config` |
 
 **Railway applies variable changes in batches.** When you add or edit variables (or settings) in the dashboard, Railway collects them as *staged changes*. Click **Deploy** (top of the canvas) to apply them. Nothing changes until you do.
@@ -112,7 +113,7 @@ Namecheap stays the registrar (renewals and billing). Cloudflare runs DNS, becau
    | `MX @ → eforward1–5.registrar-servers.com` | Namecheap email forwarding. |
    | `TXT @ "v=spf1 include:spf.efwd.registrar-servers.com ~all"` | SPF for that forwarding. |
 
-   The MX and TXT records stop working once the nameservers move anyway. If you need mail at `connor.works`, set up **Cloudflare → Email → Email Routing** after the zone is active; it adds its own MX and SPF records.
+   The MX and TXT records stop working once the nameservers move anyway. Mail at `connor.works` is set up separately, after the zone is active: see `EMAIL.md` (Purelymail mailboxes, Resend for app mail, DMARC).
 3. Cloudflare shows two nameservers (e.g. `quincy.ns.cloudflare.com`, `roxy.ns.cloudflare.com`).
 4. **Namecheap → Domain List → connor.works → Manage.** Nameservers are a setting on the domain, not DNS records, so don't add them under Advanced DNS.
    - If **DNSSEC** is on (Advanced DNS tab), turn it **off** first. A stale DS record breaks resolution after the nameserver switch.
@@ -165,7 +166,7 @@ Skip this until an app stores images in R2 (Meridian Underground's gallery is th
 
 If the main site implements `/api/notify` (`ARCHITECTURE.md` §12):
 
-1. **Resend → Domains → Add `connor.works`** (or a subdomain such as `notify.connor.works`). Add the SPF, DKIM (and optional DMARC) records it shows in Cloudflare DNS. Keep them **DNS only**. Wait until Resend says "Verified".
+1. **Resend → Domains → Add `connor.works`** (or a subdomain such as `notify.connor.works`). Add the DKIM record and the `send` subdomain's MX and SPF records it shows in Cloudflare DNS. Keep them **DNS only**. Wait until Resend says "Verified". Leave the root SPF and `_dmarc` records to `EMAIL.md`, which explains how Resend and the Purelymail mailboxes share the domain.
 2. On `main-site`, set `RESEND_API_KEY`, `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_TO`, and `NOTIFY_API_KEY` (`openssl rand -hex 32`). Then deploy.
 
 ### 1.10 First-deploy checklist
