@@ -164,10 +164,40 @@ Skip this until an app stores images in R2 (Meridian Underground's gallery is th
 
 ### 1.9 Optional: admin email notifications
 
-If the main site implements `/api/notify` (`ARCHITECTURE.md` §12):
+`/api/notify` (`ARCHITECTURE.md` §12) emails the admin through [Resend](https://resend.com). The site runs fine without it: the endpoint returns `503` until these steps are done. Do them after the mailboxes in `EMAIL.md` Part 1 exist, so the admin address and `notify@` can receive mail.
 
-1. **Resend → Domains → Add `connor.works`** (or a subdomain such as `notify.connor.works`). Add the DKIM record and the `send` subdomain's MX and SPF records it shows in Cloudflare DNS. Keep them **DNS only**. Wait until Resend says "Verified". Leave the root SPF and `_dmarc` records to `EMAIL.md`, which explains how Resend and the Purelymail mailboxes share the domain.
-2. On `main-site`, set `RESEND_API_KEY`, `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_TO`, and `NOTIFY_API_KEY` (`openssl rand -hex 32`). Then deploy.
+1. **Create a Resend account** at https://resend.com/signup. The free plan is enough (3,000 emails a month, 100 a day). Turn on two-factor authentication under account settings.
+2. **Add the domain: Resend → Domains → Add Domain → `connor.works`.** Pick the region closest to Railway's (e.g. `us-east-1` for a US region). Resend shows three or four records:
+
+   | Type | Name | What it is |
+   |---|---|---|
+   | TXT | `resend._domainkey` | DKIM key: proves the mail is from connor.works |
+   | MX | `send` | Where bounce reports go |
+   | TXT | `send` | SPF for the `send` subdomain |
+   | TXT | `_dmarc` | Suggested DMARC record. **Skip it**: `_dmarc` already exists from `EMAIL.md` §1.6 |
+
+   Add the first three in **Cloudflare → DNS → Records**, copying each value exactly, all **DNS only**. Resend may offer to add them for you through Cloudflare ("Auto configure"); that's fine, but check afterwards that it didn't add or replace a root SPF or `_dmarc` record. Those belong to `EMAIL.md`.
+3. **Click Verify** on the domain in Resend and wait for **Verified** (usually minutes, at most a few hours). `dig TXT resend._domainkey.connor.works +short` should return the key.
+4. **Create the API key: Resend → API Keys → Create API Key.** Name it `main-site`, permission **Sending access**, domain **connor.works**. Resend shows the key (`re_…`) **once**. Save it in your password manager.
+5. **Set the variables on `main-site`** in Railway, then click **Deploy**:
+
+   | Variable | Value |
+   |---|---|
+   | `RESEND_API_KEY` | the key from step 4 |
+   | `NOTIFY_EMAIL_FROM` | `connor.works <notify@connor.works>`. Route `notify@` to your mailbox (`EMAIL.md` §1.4) so replies don't bounce. |
+   | `NOTIFY_EMAIL_TO` | your inbox, e.g. `brent@connor.works` (comma-separate several) |
+   | `NOTIFY_API_KEY` | `openssl rand -hex 32`. Save it; child apps that send notifications need the same value (§2.3). |
+
+6. **Test it** from your Mac. `"app"` must be a name from the zone registry:
+
+   ```sh
+   curl -i https://connor.works/api/notify \
+     -H "Authorization: Bearer <NOTIFY_API_KEY>" \
+     -H 'Content-Type: application/json' \
+     -d '{"app":"main-site","subject":"Test","text":"Hello from /api/notify"}'
+   ```
+
+   Expect `202`, then an email with the subject `[main-site] Test`. `503` means a variable is missing, `401` means the key doesn't match, and `502` means Resend rejected the email (the `main-site` logs say why, usually an unverified domain or a `NOTIFY_EMAIL_FROM` that isn't `@connor.works`). In Gmail, **Show original** should show DKIM and DMARC passing.
 
 ### 1.10 First-deploy checklist
 
