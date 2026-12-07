@@ -125,6 +125,19 @@ Don't skip ahead to `p=reject`: if something legitimate fails (say, a new servic
 - [ ] Mail to a made-up address (`zzz@connor.works`) bounces, unless you chose a catch-all.
 - [ ] Every app password and the 2FA backup codes are saved in the password manager.
 
+Send a test notify email from a child app:
+
+ssh into the service
+
+`railway ssh --service meridian-underground`
+
+Set the path so we have access to Node and then send the test email
+
+```
+export PATH=/mise/installs/node/26.13.1/bin:$PATH
+node -e 'fetch(process.env.MAIN_SITE_URL + "/api/notify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.NOTIFY_API_KEY }, body: JSON.stringify({ app: "meridian-underground", subject: "Test", text: "Sent from the meridian-underground container" }) }).then(async (r) => console.log(r.status, await r.text()))'
+```
+
 ---
 
 ## Part 2: App email (Resend)
