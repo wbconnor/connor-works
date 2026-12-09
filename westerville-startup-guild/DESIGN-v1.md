@@ -11,7 +11,7 @@
 
 Most visitors come to find a local business to support. They search, filter and browse without an account. Signed-in users can suggest new businesses and edits. Business owners claim their listings and manage them. Admins moderate.
 
-v1 aims to launch a trustworthy, searchable directory seeded with the ~115 businesses in `businesses.md`, with a moderation workflow that can run **without email to users** (§11).
+v1 aims to launch a trustworthy, searchable directory seeded with the ~115 businesses in `businesses.md`, with a moderation workflow.
 
 Paths in this doc are written relative to the app's base, shown as `{base}`. The base is `/` on a dedicated domain or a path prefix on connor.works (§17.1).
 
@@ -23,12 +23,12 @@ Paths in this doc are written relative to the app's base, shown as `{base}`. The
 |---|---|
 | Stack | Next.js 16 (App Router, Cache Components), TypeScript, Tailwind CSS |
 | Hosting | Railway: its own service in the shared `connor-works` project. Domain vs. path zone is still open (§17.1) |
-| Database | Its own `westerville_startup_guild` database and login role on the shared Postgres instance. ORM: Prisma **[ASSUMPTION]**, to match Meridian Underground |
+| Database | Its own `westerville_startup_guild` database and login role on the shared Postgres instance. ORM: Prisma |
 | Search | Postgres only: full-text search + `pg_trgm` + curated category search terms (§7) |
 | Visitor location | Inferred from the IP address, **never asked for**. No browser geolocation prompt (§8) |
-| Map | None in v1. Distances and a "within X miles" filter only; detail pages link out to directions |
-| Auth | Sign in with Google or Facebook (OAuth) only. No passwords, so no password resets (§11) |
-| Email to users | None in v1. In-app notifications instead (§11) |
+| Map | No map view in v1. Distances to business locations are calculated from Uptown Westerville |
+| Auth | User edit: we had Oauth here, but I got email working, and I don't want to rely on Google or Facebook |
+| Email to users | User edit: review this flow |
 | Email to admins | The main site's existing `/api/notify` endpoint (`ARCHITECTURE.md` §12) |
 | Images | Cloudflare R2: this app's own bucket and custom subdomain (`ARCHITECTURE.md` §6) |
 | Cookies | Session cookie (signed-in users only) and one optional "near" preference. No tracking, so no consent banner; footer link to the privacy policy |
@@ -45,7 +45,7 @@ Paths in this doc are written relative to the app's base, shown as `{base}`. The
 | User (signed in) | All of the above, plus suggest new businesses, suggest edits and claim a business |
 | Owner | A user with a verified ownership of at least one business. Edits and unpublishes their own listings without approval (§10.3) |
 | Admin | Reviews the moderation queue, edits any listing, suspends listings and users, writes admin notes, manages categories and attributes |
-| Super admin | Everything an admin can do, plus promoting users to admin and demoting admins |
+| Super admin | Everything an admin can do, plus promoting and demoting users to admin and owner |
 
 Roles are stored as a single `role` field on the user. "Owner" isn't a role: it's derived from verified ownerships. The first super admin is set with a one-off script (`pnpm set-role <user-id> super_admin`).
 
@@ -102,11 +102,11 @@ From top to bottom:
 
 1. **Search bar**, large and prominent, with an "Advanced search" link below it.
 2. **Category chips**: 8–12 top-level categories, plus a "All categories" link.
-3. **Featured businesses**: a grid of 12 cards **[ASSUMPTION]**. Admins mark businesses as featured. The grid shows a shuffle of the featured pool that changes once a day, so it can be cached (a seeded shuffle keyed on the date, not `Math.random()` per request). Fair rotation matters in a small community.
+3. **Featured businesses**: User edit: a grid of 6 cards on mobile and up to 12 on larger displays showing an image, business name and category. Featured businesses are selected nearly randomly - without duplication: a business shouldn't be featured twice until all other businesses have been featured once.
 4. **Preset searches**, as cards. Each one is a link to a search URL (§7.4):
    - **New to the guild**: sorted by date added, newest first.
    - **New businesses**: founded in the last 2 years.
-   - **In season now**: seasonal businesses open this month.
+   - **In season now**: businesses open for the season.
    - **Near you**: sorted by distance from the visitor's approximate location (§8).
 
 "New to the guild" and "New businesses" sound alike, so each card includes a one-line explanation.
@@ -126,7 +126,7 @@ From top to bottom:
 - Short description, then the long description.
 - Contact: tap-to-call phone numbers, website, social links, shop and booking links.
 - Location:
-  - **Storefront:** full address and a "Get directions" link that opens the visitor's maps app.
+  - **Storefront:** full address and a "Get directions" link that opens the visitor's maps app. User edit: I'm concerned about business location information becoming out-of-date and sending a user to a wrong address (same goes for hours of operation).
   - **Home-based, mobile or online:** the area or service area only. Never a home address.
 - Hours, if provided. Seasonal months, if seasonal.
 - Year founded and ownership type, if known.
@@ -215,7 +215,7 @@ Every business needs at least an approximate point (a ZIP centroid is fine) so d
 **categories**
 - `slug`, `name`, `parent_id` (two levels: e.g. Food & Drink → Bakery)
 - `description` (shown on the category page)
-- `search_terms` (text array: e.g. Bakery → `cake, cupcake, donut, bread, baker, pastry, cookies, gluten free`)
+- `search_terms` (text array: e.g. Bakery → `cake, cupcake, donut, bread, baker, pastry, cookies, gluten free`) user edit: I don't know if search terms should be per category or per business. Maybe both?
 - `icon`, `sort_order`
 
 **business_categories**: `business_id`, `category_id`, `is_primary`. At least one per business.
@@ -280,7 +280,7 @@ The directory will have hundreds of businesses, not millions. Postgres handles t
   - **A:** name
   - **B:** category names and their `search_terms`, short description
   - **C:** long description, service area, owner display name
-- Keep it up to date in the same transaction that writes the business, its categories or a category's search terms (an app-level helper, not triggers across tables) **[ASSUMPTION]**.
+- Keep it up to date in the same transaction that writes the business, its categories or a category's search terms (an app-level helper, not triggers across tables).
 - GIN indexes on `search_vector` and a trigram index on `name`.
 
 ### 7.2 Fuzzy mode (default)
@@ -291,7 +291,9 @@ A business matches if any of these match. Results are ranked by a weighted mix o
 2. **Trigram similarity** on the name, to catch misspellings ("Ordonez Florring").
 3. **Category expansion:** each query word is compared, with trigram similarity, to every category's `search_terms`. Businesses in matching categories are included at a lower rank. This is how "donut" finds bakeries and "bakry" still works.
 
-Admins grow the `search_terms` lists over time. The admin search page shows recent queries with no results (stored as a simple daily count per query, with no visitor data) so gaps are easy to spot.
+Admins grow the `search_terms` lists over time. The admin search page shows recent queries with no results (stored as a simple daily count per query, with no visitor data) so gaps are easy to spot. User edit: Is this "recent queries with no results" stored in the database? I didn't see a table for it. I also wonder if we should save counts on all search terms that are queried so that we can collect insights.
+
+User edit: should we also allow users and/or owners to suggest search terms?
 
 ### 7.3 Strict mode (advanced search)
 
@@ -374,13 +376,7 @@ A suspended listing's owner can still view and edit it, and sees the reason. The
 
 ### 10.2 Claiming a business
 
-A signed-in user opens **Claim this business** and picks one way to prove they own it:
-
-1. **Website code:** add a `<meta>` tag with a generated code to the business website's home page. The app fetches the page and checks for it. Fully automatic.
-2. **Facebook code:** add the code to a public post or the "About" section of the business's Facebook page. An admin checks it (Facebook blocks automated fetching).
-3. **Manual:** explain the connection. An admin verifies it out of band, e.g. by messaging the business's Facebook page.
-
-The claim is a `claim` submission. When it's approved, an `ownerships` row is created and the user is notified (§11.1). A business can have several owners or managers.
+User edit: let's just implement manual verification by admins for now.
 
 ### 10.3 Owner edits
 
@@ -390,39 +386,38 @@ Owner edits go live immediately. Changes to the name, categories or website and 
 
 Suggestions for a new business, and suggested edits to an existing business, are `pending` submissions. An admin approves or rejects them, and can edit the proposed data before approving. When an owner exists, suggested edits to their listing are also shown to the owner on their account page.
 
+User edit: when receiving suggestions, we should ask the submitter if they are the owner, and if so we should invite them to create an account and submit ownership verification, but also let them know it's not required.
+
 ### 10.5 Removal requests
 
 Anyone can request removal of a listing, without signing in. The form asks for a reason and optional contact info, and is protected by Turnstile. Admins handle these first in the queue. When the requester is the owner of an unclaimed listing, the listing is removed (`deleted_at`) with no further proof required: a wrongly removed listing is a small cost compared to listing someone who doesn't want it.
+
+User edit: I don't know what Turnstile is, and I'm worried about abuse with this flow: "When the requester is the owner of an unclaimed listing, the listing is removed" -- ownership needs verified, and so the user would have to go through that process before we could trust that they're actually the owner.
 
 ---
 
 ## 11. Communication without email
 
-v1 sends no email to users. Each need is covered another way:
+User edit: we are going to have email for v1 so we may need to make changes in this documentation, also I do not want to rely on Facebook or Google for Oauth.
 
 | Need | v1 approach |
 |---|---|
-| Password resets | No passwords. Google or Facebook handles sign-in and account recovery |
+| Password resets | No passwords. |
 | Telling a user their submission was approved or rejected | In-app notification and the status on their account page (§11.1) |
 | Verifying a claim | Website code, Facebook code or manual admin check (§10.2) |
 | Telling admins there's work in the queue | The main site's `/api/notify` endpoint (§11.2) |
 | Contacting someone who asked for a removal | The contact info they left on the form, used manually by an admin |
-| A user who loses access to their Google or Facebook account | They sign in with the other provider and an admin transfers their ownerships (logged in the audit log) |
 
 ### 11.1 In-app notifications
 
 - Written to `notifications` when a submission the user made is reviewed, when they're made an owner, when their listing is suspended or unsuspended, and when someone suggests an edit to a listing they own.
 - A badge in the header shows the unread count. The account page lists them and marks them read.
 
+User edit: since we'll have the ability to send email for v1, we should ask the user how they would like to be notified: keep notifications in the app or send an email.
+
 ### 11.2 Admin alerts
 
 Call the main site's `/api/notify` (`ARCHITECTURE.md` §12) over Railway's private network when a submission is created. Send at most one email per hour, summarizing the queue ("4 new submissions, 1 removal request"), so a busy day doesn't flood the inbox. Removal requests alert immediately. This works whether or not the app is a path zone, as long as it's in the same Railway project.
-
-### 11.3 Getting ready for email later
-
-- Store the provider's `email` and `email_verified` on sign-in.
-- Keep notification creation behind one `notify(user, kind, data)` function, so adding an email channel later touches one place.
-- Facebook doesn't always return an email, so a future email feature needs a way for users to add and verify one.
 
 ---
 
@@ -432,25 +427,29 @@ Call the main site's `/api/notify` (`ARCHITECTURE.md` §12) over Railway's priva
 
 One list, oldest first, grouped by type. Removal requests come first, then claims, new businesses, edits and owner edit reviews. Each item shows a diff (proposed vs. current) for edits, and approve, reject (with a note to the submitter) and "edit then approve" actions.
 
+User edit: requests should be grouped by business ID, so that an older request does not implement work which is supersceded by a newer one.
+
 ### 12.2 Other admin tools
 
 - **Business admin view:** all fields, status changes (suspending requires a reason), owners (add, verify, revoke), related businesses, admin notes (threaded) and the business's audit history.
 - **Users:** search, suspend and unsuspend (suspended users can't submit anything). Super admins can promote users to admin and demote admins. Admins can't change their own role.
 - **Taxonomy:** create, rename and reorder categories, and edit search terms. Attributes, with the `self_identified_only` flag.
-- **Featured:** toggle `featured` on any published business.
 - **Audit log:** filterable by actor, entity and action.
+
+User edit: I removed "- **Featured:** toggle `featured` on any published business." because I want featured businesses to be more random than allowing admins to toggle it.
 
 ---
 
 ## 13. Privacy and trust
 
-- **What's stored:** for signed-in users, what Google or Facebook provides (name, email, picture) plus their submissions. For anonymous visitors, **nothing**: no visitor IDs, no view history, no stored IP addresses or locations.
+- **What's stored:** for signed-in users their submissions. For anonymous visitors, **nothing**: no visitor IDs, no view history, no stored IP addresses or locations.
 - **Cookies:** the session cookie (signed-in users) and `wsg_near` (only if the visitor sets it). Neither is used for tracking, so v1 shows a footer notice and privacy policy link instead of a consent banner.
-- **Analytics** **[ASSUMPTION]**: Cloudflare Web Analytics, which is cookieless and doesn't track individuals.
+- **Analytics**: Cloudflare Web Analytics, which is cookieless and doesn't track individuals.
 - **People in the seed data** were listed from a public thread without being asked. Every unclaimed listing offers claim and removal (§5.3, §10.5), and imported data follows §9.2.
 - **Identity attributes** are self-identified by owners only (§6.3).
 - **Home addresses** are never public unless the owner chooses to show them (§6.2).
-- **Facebook Login requirements:** a public privacy policy URL and data deletion instructions, both on `{base}/privacy`. Deleting an account removes the user's personal data, keeps their approved contributions without their name, and revokes their ownerships.
+
+User edit: I removed references to Facebook Oauth, I might want to improve analytics, but that could be a v2 feature.
 
 ---
 
@@ -458,10 +457,10 @@ One list, oldest first, grouped by type. Removal requests come first, then claim
 
 ### 14.1 Auth
 
-- **Better Auth** **[ASSUMPTION]** with the Google and Facebook providers, Prisma adapter and database sessions.
 - Session cookie name starts with `wsg_`.
 - Suspended users are signed out and can't sign back in.
-- Facebook app: Live mode needs the privacy policy and data deletion URLs (§13). Basic login (`public_profile`, `email`) doesn't need business verification.
+
+User edit: removed "- **Better Auth** **[ASSUMPTION]** with the Google and Facebook providers, Prisma adapter and database sessions." because I don't want Facebook
 
 ### 14.2 Images
 
@@ -476,12 +475,16 @@ One list, oldest first, grouped by type. Removal requests come first, then claim
 
 ### 14.4 Rate limits
 
-Per user and per IP, stored in Postgres (no Redis needed at this scale) **[ASSUMPTION]**: e.g. 10 submissions per user per day, 3 removal requests per IP per hour, 5 claim attempts per user per day.
+Per user and per IP, stored in Postgres (no Redis needed at this scale) - 10 submissions per user per day, 3 removal requests per IP per hour, 5 claim attempts per user per day.
+
+User edit: we should let the user know they're hitting these limits
 
 ### 14.5 SEO
 
 - Business and category pages are server-rendered with unique titles and descriptions, JSON-LD and Open Graph images (the logo or first photo).
 - A sitemap lists every published business and category. How it's served depends on §17.1: its own `/sitemap.xml` on a dedicated domain, or linked from the main site's sitemap if it's a path zone.
+
+User edit: I could put some of this stuff at the root level (connor.works (main-site)) if it would help
 
 ### 14.6 Testing
 
@@ -508,16 +511,14 @@ Finalize the list during import (§9.1, step 2), when every business has been lo
 
 ## 16. Deferred past v1
 
-| Feature | Why it waits |
+User edit: please view "User comment" in the table below
+
+| Feature | Why it waits | User comment |
 |---|---|
-| Map view | Needs a map library and tiles. The list with distances covers the basic need |
-| Likes and favorites | Needs a clear difference between the two (public endorsement vs. private bookmark) and enough users to matter |
-| Anonymous visitor profiles and "recently viewed" | Raises privacy questions and needs a consent notice. v1 stores nothing about anonymous visitors |
-| View counts for owners | Needs bot filtering and per-visitor de-duplication |
-| Email (notifications, an email sign-in option) | §11.3 keeps the door open |
-| Semantic search (embeddings) | Only if curated search terms prove insufficient |
-| Public reviews or comments | Needs its own moderation design |
-| User-uploaded photos on suggestions | Moderation load |
+| Likes and favorites | Needs a clear difference between the two (public endorsement vs. private bookmark) and enough users to matter | v1 could enable the "private bookmark" for now and we could hold off on the "public endorsement" |
+| Anonymous visitor profiles and "recently viewed" | Raises privacy questions and needs a consent notice. v1 stores nothing about anonymous visitors | If there is a way to make the consent notice unobtrusive, then I would be OK with adding it. I want visitors to be able to easily return to businesses they have visited |
+| View counts for owners | Needs bot filtering and per-visitor de-duplication | I really want to add this, so I would like to plan out rudimentary bot filtering - I do not want the user to see a blank screen with a spinner on it. Ideally I would like the app to determine if the user is a bot by tracking the speed of interaction with the site. I'm open to other suggestions |
+| Semantic search (embeddings) | Only if curated search terms prove insufficient | I don't understand this well enough to comment on it, but our search strategy seems pretty good so far. |
 
 ---
 
@@ -532,12 +533,16 @@ Finalize the list during import (§9.1, step 2), when every business has been lo
 | Workspace support | The zone registry, rewrites and docs are path-only today; needs new support (a domain field in the registry, DNS steps in `DEPLOY.md`) | Works with the existing `new-child-app` skill |
 | Cost | A domain registration | None |
 
-Recommendation: **own domain**, since this is a public community resource rather than part of a personal site. Either way, run the `new-child-app` skill first to create the repo, database and registry entry.
+User edit: We're going to run this as a Path Zone during the initial, experiment phase. If it's popular, I'll move it to its own domain and redirect users. I was thinking `connor.works/startup-guild/westerville` (unless we change the name §17.3)
 
 ### 17.2 Service area
 
 **[ASSUMPTION]** Businesses based within about 10 miles of Uptown Westerville, which covers Westerville, Genoa Township, Sunbury, Galena, Lewis Center and north Columbus. Businesses outside it can be listed if they serve the area, but the seed data will need a decision per entry.
 
+User edit: Location info should be optional. I think we should worry less about the business location, and just assume that if they've made it to the list that they are nearby or serve the area. If I misunderstood the question here, please let me know.
+
 ### 17.3 Name and scope
 
 "Startup Guild" suggests membership and new businesses, but the directory includes established businesses and doesn't have members. Confirm the name still fits, or make "join the guild" mean claiming a listing.
+
+User edit: I was unsure about the name as well, feel free to make suggestions if you would like
