@@ -7,6 +7,7 @@ This repo (`wbconnor/connor-works`) is the **main site** for https://connor.work
 - **`ARCHITECTURE.md`** explains how several repos share one domain: Next.js Multi-Zones, Railway services, DNS, the shared Postgres instance, and local dev. Read the relevant sections before changing routing, deployment, environment variables or databases, or before adding an app.
 - **`DESIGN.md`** is the main site's design spec: the home page, project cards (`app/projects.ts`), the 404 page, site-wide files and `/api/notify`.
 - **`DEPLOY.md`** has step-by-step deploy instructions: first-time setup (Railway, Postgres, Namecheap → Cloudflare DNS), deploying a new child app and its production database, and maintenance deploys.
+- **`EMAIL.md`** covers mail at `@connor.works`: Purelymail mailboxes, Resend for app-sent mail, the mail DNS records, DMARC and email maintenance.
 - **Zone registry:** `src/zones.mjs` in the shared config package `@connor-works/config` (`connor-works-config/` locally; `ARCHITECTURE.md` §2.1) is the source of truth for which app owns which URL prefixes. `ARCHITECTURE.md` §2 has a readable summary.
 
 ## Layout
