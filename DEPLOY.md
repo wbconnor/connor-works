@@ -14,6 +14,7 @@ Step-by-step instructions for deploying connor.works to Railway. `ARCHITECTURE.m
 | Domain registration (`connor.works`) | Namecheap |
 | DNS, the `www` redirect, `img.connor.works` (R2 images) | Cloudflare (Namecheap's nameservers point here) |
 | Apps and Postgres | Railway, one project named `connor-works` |
+| Mailboxes (`@connor.works`) and app-sent mail | Purelymail and Resend (`EMAIL.md`) |
 | Code | GitHub, one repo per app plus `wbconnor/connor-works-config` |
 
 **Railway applies variable changes in batches.** When you add or edit variables (or settings) in the dashboard, Railway collects them as *staged changes*. Click **Deploy** (top of the canvas) to apply them. Nothing changes until you do.
@@ -112,7 +113,7 @@ Namecheap stays the registrar (renewals and billing). Cloudflare runs DNS, becau
    | `MX @ → eforward1–5.registrar-servers.com` | Namecheap email forwarding. |
    | `TXT @ "v=spf1 include:spf.efwd.registrar-servers.com ~all"` | SPF for that forwarding. |
 
-   The MX and TXT records stop working once the nameservers move anyway. If you need mail at `connor.works`, set up **Cloudflare → Email → Email Routing** after the zone is active; it adds its own MX and SPF records.
+   The MX and TXT records stop working once the nameservers move anyway. Mail at `connor.works` is set up separately, after the zone is active: see `EMAIL.md` (Purelymail mailboxes, Resend for app mail, DMARC).
 3. Cloudflare shows two nameservers (e.g. `quincy.ns.cloudflare.com`, `roxy.ns.cloudflare.com`).
 4. **Namecheap → Domain List → connor.works → Manage.** Nameservers are a setting on the domain, not DNS records, so don't add them under Advanced DNS.
    - If **DNSSEC** is on (Advanced DNS tab), turn it **off** first. A stale DS record breaks resolution after the nameserver switch.
@@ -163,10 +164,48 @@ Skip this until an app stores images in R2 (Meridian Underground's gallery is th
 
 ### 1.9 Optional: admin email notifications
 
-If the main site implements `/api/notify` (`ARCHITECTURE.md` §12):
+`/api/notify` (`ARCHITECTURE.md` §12) emails the admin through [Resend](https://resend.com). The site runs fine without it: the endpoint returns `503` until these steps are done. Do them after the mailboxes in `EMAIL.md` Part 1 exist, so the admin address and `notify@` can receive mail.
 
-1. **Resend → Domains → Add `connor.works`** (or a subdomain such as `notify.connor.works`). Add the SPF, DKIM (and optional DMARC) records it shows in Cloudflare DNS. Keep them **DNS only**. Wait until Resend says "Verified".
-2. On `main-site`, set `RESEND_API_KEY`, `NOTIFY_EMAIL_FROM`, `NOTIFY_EMAIL_TO`, and `NOTIFY_API_KEY` (`openssl rand -hex 32`). Then deploy.
+1. **Create a Resend account** at https://resend.com/signup. The free plan is enough (3,000 emails a month, 100 a day). Turn on two-factor authentication under account settings.
+2. **Add the domain: Resend → Domains → Add Domain → `connor.works`.** Pick the region closest to Railway's (e.g. `us-east-1` for a US region). Leave the Return-Path subdomain at its default, `send`: it can't be changed later without deleting and re-adding the domain. Then open the domain's **Records** tab. The exact names and values come from there; copy and paste them rather than retyping.
+
+   | Section in Resend | Type | Name | What it is |
+   |---|---|---|---|
+   | Domain verification (DKIM) | TXT | `resend._domainkey` | DKIM key: proves the mail is from connor.works |
+   | Enable Sending | CNAME | `send` | Return-Path: where bounce reports go, and SPF for this subdomain |
+   | Enable Sending | CNAME | `rsend` | The same for Resend's fallback sending server |
+   | DMARC (suggested) | TXT | `_dmarc` | **Skip it**: `_dmarc` already exists from `EMAIL.md` §1.6 |
+
+   Add everything except DMARC in **Cloudflare → DNS → Records**, all **DNS only** (grey cloud). Proxied records never verify. If the Records tab shows an **MX and a TXT on `send`** instead of the two CNAMEs, your domain uses Resend's older format: add those instead. They do the same job.
+
+   A CNAME can't share a name with any other record, so if Cloudflare refuses one, look for a leftover MX or TXT on `send` and delete it. Never change the root SPF or `_dmarc` records for Resend; those belong to `EMAIL.md`.
+3. **Click Verify** on the domain in Resend and wait for **Verified** (usually within 15 minutes; DNS can take up to 72 hours, after which use **Restart verification**). Each CNAME verifies on its own: **Partially verified** means one is missing or wrong. Sending still works, but without the fallback server, so fix it. Check from your Mac:
+
+   ```sh
+   dig TXT resend._domainkey.connor.works +short   # the DKIM key
+   dig CNAME send.connor.works +short               # the target Resend showed
+   dig CNAME rsend.connor.works +short
+   ```
+4. **Create the API key: Resend → API Keys → Create API Key.** Name it `main-site`, permission **Sending access**, domain **connor.works**. Resend shows the key (`re_…`) **once**. Save it in your password manager.
+5. **Set the variables on `main-site`** in Railway, then click **Deploy**:
+
+   | Variable | Value |
+   |---|---|
+   | `RESEND_API_KEY` | the key from step 4 |
+   | `NOTIFY_EMAIL_FROM` | `connor.works <notify@connor.works>`. Route `notify@` to your mailbox (`EMAIL.md` §1.4) so replies don't bounce. |
+   | `NOTIFY_EMAIL_TO` | your inbox, e.g. `brent@connor.works` (comma-separate several) |
+   | `NOTIFY_API_KEY` | `openssl rand -hex 32`. Save it; child apps that send notifications need the same value (§2.3). |
+
+6. **Test it** from your Mac. `"app"` must be a name from the zone registry:
+
+   ```sh
+   curl -i https://connor.works/api/notify \
+     -H "Authorization: Bearer <NOTIFY_API_KEY>" \
+     -H 'Content-Type: application/json' \
+     -d '{"app":"main-site","subject":"Test","text":"Hello from /api/notify"}'
+   ```
+
+   Expect `202`, then an email with the subject `[main-site] Test`. `503` means a variable is missing, `401` means the key doesn't match, and `502` means Resend rejected the email (the `main-site` logs say why, usually an unverified domain or a `NOTIFY_EMAIL_FROM` that isn't `@connor.works`). In Gmail, **Show original** should show DKIM and DMARC passing.
 
 ### 1.10 First-deploy checklist
 
