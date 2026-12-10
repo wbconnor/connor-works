@@ -43,7 +43,7 @@ Paths in this doc are written relative to the app's base, shown as `{base}`. Dur
 |---|---|
 | Visitor (anonymous) | Search, filter, browse, view businesses, report a problem, request removal of a listing (§10.5) |
 | User (signed in) | All of the above, plus suggest new businesses, suggest edits, save businesses and claim a business |
-| Owner | A user with a verified ownership of at least one business. Edits and unpublishes their own listings without approval (§10.3) |
+| Owner | A user with a verified ownership of at least one business. Edits and unpublishes their own listings without approval (§10.3). Can see Insights about their business and their business's category |
 | Admin | Reviews the moderation queue, verifies claims, edits any listing, suspends listings and users, writes admin notes, manages categories and attributes |
 | Super admin | Everything an admin can do, plus promoting users to admin and demoting admins |
 
@@ -111,8 +111,9 @@ From top to bottom:
    - **New businesses**: founded in the last 2 years.
    - **In season now**: businesses open for the season.
    - **Near you**: sorted by distance (§8).
+   - **Most viewed**: list of businesses with the most views on this website
 
-"New to the guild" and "New businesses" sound alike, so each card includes a one-line explanation.
+"New to the guild" and "New businesses" sound alike, so the each card linking to the search preset includes a muted, one-line explanation.
 
 ### 5.2 Search results
 
@@ -125,12 +126,12 @@ From top to bottom:
 ### 5.3 Business detail page
 
 - Name, logo, photo gallery (up to 8 photos).
-- Categories and attribute badges (e.g. "Woman owned").
+- Categories and attribute badges (e.g. "Woman owned", "Black owned", "LGTQ+ friendly").
 - Short description, then the long description.
 - Contact: tap-to-call phone numbers, website, social links, shop and booking links.
 - Location, if the business has one:
-  - **Storefront:** full address and a "Get directions" link that opens the visitor's maps app.
-  - **Home-based, mobile or online:** the area or service area only. Never a home address.
+  - **Storefront:** full address and a "Get directions" link that opens the visitor's maps app (when giving the user directions to a business with unconfirmed or community confirmed details: show a splash screen and mention that data could possibly be out-of-date and user may want to verify location)
+  - **Home-based, mobile or online:** the area or service area only. Only show a home address if Owner approves.
 - Hours, if provided. Seasonal months, if seasonal.
 - **Freshness line** under the address and hours: "Address and hours confirmed by the owner, March 2027" or "From community posts, not yet confirmed". When the details are unconfirmed or were last confirmed more than 12 months ago, add "Check with the business before visiting". See §10.6.
 - Year founded and ownership type, if known.
@@ -179,13 +180,14 @@ The auth library also manages its own tables for sessions and one-time sign-in c
 - `slug` (unique, from the name; changes keep a redirect, see `business_slug_history`)
 - `name` (required)
 - `short_description` (required, max 200 characters)
-- `long_description` (optional, Markdown, max ~3,000 characters)
+- `long_description` (optional, limited Markdown - do not allow the heading tag (#), max 2,000 characters)
 - `keywords` (text array, max 10 entries of 30 characters each: extra search terms specific to this business, e.g. `sourdough, wedding cakes`; §7.1)
 - `ownership_type`: `sole_proprietor` | `llc` | `corporation` | `partnership` | `employee_owned` | `cooperative` | `nonprofit` | `franchise` | `unknown`
 - `location_type`: `storefront` | `home_based` | `mobile` | `online` | `unknown`
-- `service_area` (free text, e.g. "Westerville, Sunbury and Galena")
+- `service_area`: `Westerville` | `Sunbury` | `Galena` | `New Albany` | `Delaware` | `Columbus` | `Polaris` | `Worthington` | `Minerva Park` 
+    (business to service area is one to many; more service areas can be added by admins; users can suggest additional service areas)
 - `owner_display_name` (optional, shown publicly, e.g. "Maya Steiger")
-- `date_founded` (date) and `date_founded_precision`: `year` | `month` | `day` (most owners only know the year)
+- `date_founded` (year)
 - `seasonal_months` (int array, 1–12; empty means year-round)
 - `hours` (jsonb, per weekday open/close ranges, plus a free-text note like "by appointment")
 - `details_confirmed_at`, `details_confirmed_by` (§10.6)
@@ -339,7 +341,9 @@ Filters:
 
 All search state lives in the URL query string, e.g. `?q=cake&cat=bakery&own=-employee_owned&within=5`. Searches are shareable and bookmarkable, and preset searches are just stored URLs.
 
-### 7.5 Search insights
+### 7.5 Search and category Insights
+
+User edit: this whole section
 
 Every search with a query adds to a daily count in `search_query_days` (§6.6), so admins can see what people look for and where the directory has gaps.
 
@@ -349,39 +353,27 @@ Every search with a query adds to a daily count in `search_query_days` (§6.6), 
 - Write the count after the response is sent (`after()`), so it doesn't slow searches down.
 - Delete rows older than 13 months.
 
-`{base}/admin/search` shows the top queries and the queries with no results for the last 30 days. Admins close gaps by adding category search terms or business keywords.
+`{base}/admin/insights` shows the top queries (most common) and the queries with no results for the last 30 days. Admins close gaps by adding category search terms or business keywords. Once the app determines a user is a human, the app should record categories the user clicks on, and which business page(s) they eventually visit.
 
 Users don't suggest category search terms directly in v1: the no-results list already shows what people searched for. They can suggest business keywords as part of a suggested edit, and owners edit their own (§10.3).
+
+Insights should be treated as a first class feature. This is highly valuable for business owners. Eventually I would like to allow for premium accounts with more access to Insights.
 
 ---
 
 ## 8. Visitor location (no prompt)
 
-v1 never shows the browser's location permission prompt. Location is estimated on the server for each request, used for distances and the "within X miles" filter, and **never stored**.
+Never ask for accurate location data in order to avoid the browser's location permission prompt. Measure distances from Uptown Westerville.
 
-> **Open (§17.2):** whether to keep the IP-based estimate below or always measure from Uptown Westerville unless the visitor picks somewhere else.
-
-### 8.1 How it's estimated, in order
-
-1. **The visitor's own choice.** A small "Near: Westerville ▾" control next to the search results lets anyone type a ZIP code or pick a neighborhood (Uptown, Polaris, Genoa, Sunbury, …). It's saved in the `wsg_near` cookie. This is optional and never pops up on its own.
-2. **Cloudflare's visitor location headers** (`cf-iplatitude`, `cf-iplongitude`, `cf-postal-code`), turned on with the "Add visitor location headers" Managed Transform. Free on all Cloudflare plans, but only works for **proxied** (orange cloud) hostnames.
-3. **MaxMind GeoLite2** City database, looked up locally from the client IP, as a fallback if the Cloudflare headers are missing.
-4. **Default: Uptown Westerville**, when the estimate is unavailable or more than 30 miles from Westerville (e.g. a mobile carrier IP that resolves to another state).
-
-### 8.2 Being honest about accuracy
-
-IP location is often only accurate to the city, and mobile carrier IPs can be badly off. So the UI always says where distances are measured from ("Distances from Westerville (approximate) · Change"), rounds distances to the nearest mile, and labels them "about".
-
-### 8.3 Implementation notes
-
-- Requests reach the app through the main site's rewrites. Verify that the Cloudflare headers and the real client IP (`X-Forwarded-For`) survive the extra hop before relying on them.
-- Reading headers makes a page dynamic. Keep location-dependent parts (distances, "Near you") in a small dynamic section so the rest of the page can still be cached.
+User edit: Capture general location information to add to anonymized insights. 
 
 ---
 
 ## 9. Data import
 
-`businesses.md` is a copy of a community Facebook thread: 115 entries separated by `---`. Entries are inconsistent. The first line is usually the poster's name, which may be the owner, a fan or a username. They contain links, phone numbers and free text in no fixed order.
+User edit: this section should be moved to a DEPLOY.md file
+
+`businesses.md` is a copy of a community Facebook thread: 115 entries separated by `---`. Entries are inconsistent. The first line is usually the poster's name, which may be the owner or a fan of the business. They contain links, phone numbers and free text in no fixed order.
 
 ### 9.1 Pipeline
 
@@ -439,11 +431,11 @@ Suggestion forms ask **"Is this your business?"** (`submitter_relationship`). If
 
 ### 10.5 Removal requests
 
-Anyone can request removal of a listing without signing in, but a removal is never automatic. Nobody's word that they're the owner is trusted until it's verified.
+Anyone can request removal of a listing. Requests are queued and then reviewed daily - except for removal request from a verified owner, they get soft-deleted immediately.
 
-1. The form asks for a reason, the requester's relationship to the listing and an email address. It's protected by Turnstile and rate limits.
-2. The app emails a confirmation link. The request reaches the queue only once it's confirmed. This stops drive-by and bot requests and gives the admin a way to reply.
-3. Confirmed removal requests are first in the queue and alert the admin immediately (§11.2).
+1. The form asks for a reason, the requester's relationship to the listing and an email address -- unless the requestor is the owner. It's protected by Turnstile and rate limits.
+2. The app emails a confirmation link. The request reaches the queue only once it's confirmed. This stops drive-by and bot requests and gives the admin a way to reply. User edit: what happens if we're past our email limit for the day?
+3. Confirmed removal requests are first in the queue (§11.2).
 4. The admin verifies the requester through the listing's own contact details, the same way as a claim (§10.2). If the request looks credible, the admin can unpublish the listing while checking, since unpublishing is reversible and costs a legitimate listing little. Once verified, the admin deletes the listing. If it can't be verified, the admin restores it and replies to the requester.
 
 The quickest path for a real owner is to sign in, claim the listing and unpublish it themselves. The request form and the confirmation email both say so.
@@ -477,13 +469,13 @@ Addresses and hours go out of date, and a wrong address sends someone to the wro
 
 - A notification is created when a submission the user made is reviewed, when they're made an owner, when their listing is suspended or unsuspended, when someone suggests an edit to or reports a problem with a listing they own, and for the 6-monthly "still correct?" check (§10.6).
 - Every notification is written to `notifications` and shows in the in-app inbox, whatever the user's preference. A badge in the header shows the unread count. The account page lists them and marks them read.
-- **Email preference:** on first sign-in the welcome page asks "How should we tell you about your listings and suggestions?" with two choices: **Email me** (preselected **[ASSUMPTION]**) or **Only show them on the site**. Users change it on the account page. Emails go out only when `email_notifications` is on, except suspension notices, which are always emailed.
+- **Email preference:** on first sign-in the welcome page asks "How should we tell you about your listings and suggestions?" with two choices: **Email me** (preselected) or **Only show them on the site**. Users change it on the account page. Emails go out only when `email_notifications` is on, except suspension notices, which are always emailed.
 - Every notification email has a "Stop emailing me" link that turns `email_notifications` off in one click, and matching `List-Unsubscribe` headers.
 - All notifications go through one `notify(user, kind, data)` function that writes the inbox row and sends the email if the user wants it.
 
 ### 11.2 Admin alerts
 
-Call the main site's `/api/notify` (`ARCHITECTURE.md` §12) over Railway's private network when a submission is created. Send at most one email per hour, summarizing the queue ("4 new submissions, 1 removal request"), so a busy day doesn't flood the inbox. Confirmed removal requests alert immediately.
+Call the main site's `/api/notify` (`ARCHITECTURE.md` §12) over Railway's private network when a submission is created. Send at most one email per hour, summarizing the queue ("4 new submissions, 1 removal request"), so a busy day doesn't flood the inbox.
 
 ### 11.3 Sending email
 
@@ -530,17 +522,15 @@ Pick lazily on the first home page request of the day, inside a transaction with
 - **Cookies:** the session cookie (signed-in users) and `wsg_near` (only if the visitor sets it). Neither is used for tracking, so v1 shows a footer notice and privacy policy link instead of a consent banner.
 - **Analytics**: Cloudflare Web Analytics, which is cookieless and doesn't track individuals.
 - **Account deletion:** users can delete their account from the account page. It removes their personal data (email, display name, bookmarks, notifications), keeps their approved contributions without their name, and revokes their ownerships.
-- **People in the seed data** were listed from a public thread without being asked. Every unclaimed listing offers claim and removal (§5.3, §10.5), and imported data follows §9.2.
 - **Identity attributes** are self-identified by owners only (§6.3).
 - **Home addresses** are never public unless the owner chooses to show them (§6.2).
 
 ### 13.1 View counts for owners
 
-Owners see how many people viewed each listing, per day for the last 30 days, without anyone being tracked and without a challenge page or spinner.
+User edit: Owners see how many people viewed and saved (favorited) each listing, per day for the last 7 days, without users being tracked and without a challenge page or spinner. We may allow users to opt-in to tracking in the future, in exchange for premium features - or premium features can be made available for a low, annual fee (may allow power users to have access to premium features for free). Owners have limited premium features, unless they opt-in to a premium account
 
 - **Count with a beacon, not the page request.** The detail page sends a small `navigator.sendBeacon()` request after it has been visible for 5 seconds. Most bots and link previewers never run JavaScript or never stay that long, so they never count. Visitors don't notice anything.
 - **Drop obvious bots.** Ignore beacons whose user agent is a known bot (`isbot`), and requests without a valid page token (a short-lived signed value embedded in the page, so the endpoint can't simply be called in a loop).
-- **De-duplicate without IDs.** Hash the IP address, user agent, business and a random salt that changes every day and is never stored long-term. If `view_dedupe` already has the hash for today, skip it. Delete yesterday's hashes and salt each day, so no visitor can be followed across days.
 - **Store totals only:** increment `business_view_days` for the business and day.
 - Rate-limit the beacon endpoint per IP. Admins and the listing's own owners aren't counted.
 
@@ -553,8 +543,6 @@ This keeps the counts approximate but honest. Label them "about" in the owner ed
 ### 14.1 Auth
 
 - **Better Auth** **[ASSUMPTION]** with its email OTP plugin, the Prisma adapter and database sessions.
-- **Sign in with a code, not a link.** Many visitors will arrive from Facebook, whose in-app browser is a separate browser: a magic link opens in the phone's main browser instead, and the user ends up signed in somewhere they weren't. A 6-digit code works in any browser. Codes expire after 10 minutes and allow 5 wrong tries.
-- A first sign-in creates the account and goes to `{base}/welcome` (§4.2).
 - Session cookie name starts with `wsg_`, scoped to `Path={base}`.
 - Suspended users are signed out and can't sign back in.
 
@@ -564,10 +552,12 @@ This keeps the counts approximate but honest. Label them "about" in the owner ed
 - Accept JPEG, PNG, WebP and HEIC up to 10 MB. Resize with `sharp` on upload to WebP at 400 px (cards and logos) and 1600 px (gallery), and strip EXIF data, which can include GPS coordinates.
 - Store in this app's own R2 bucket, served from its own custom subdomain. Pre-sizing on upload matters because child apps run with `images.unoptimized: true`.
 
+User edit: We should allow admins/owners to crop/resize images so they fit nicely before saving. We should show a preview of the image in different uses: card, business detail banner image, etc.
+
 ### 14.3 Caching
 
 - Business pages, category pages and the home page are cached (`'use cache'`) and invalidated by tag when a business or category changes. The featured section is cached until midnight (§12.3).
-- Search results and anything location-dependent render dynamically.
+- Search results render dynamically.
 
 ### 14.4 Rate limits
 
@@ -586,7 +576,8 @@ When someone hits a limit, the form says so plainly, with when they can try agai
 ### 14.5 SEO
 
 - Business and category pages are server-rendered with unique titles and descriptions, JSON-LD and Open Graph images (the logo or first photo).
-- The app serves its own sitemap at `{base}/sitemap.xml`, listing every published business and category.
+- The app serves its own sitemap at `{base}/sitemap.xml`, listing every published business and category. 
+    User edit: how is the sitemap updated as businesses and categories are added?
 - The main site owns `/robots.txt` and `/sitemap.xml`. It needs two small changes, which the `new-child-app` skill makes: a `childAppDisallow` block for `{base}/admin`, `{base}/account` and `{base}/welcome`, and a `Sitemap:` line in `robots.txt` pointing at the app's sitemap.
 - Also add a project card for the guild on the connor.works home page (`app/projects.ts`).
 
@@ -601,13 +592,13 @@ When someone hits a limit, the form says so plainly, with when they can try agai
 
 Start with categories drawn from the seed data, e.g.:
 
-- **Home services:** fencing, flooring, handyman and installation, landscaping and plants, cleaning
-- **Food & drink:** bakery, catering, specialty foods
-- **Health & beauty:** aesthetics, salon, fitness, wellness
-- **Arts & education:** performing arts, dance, music lessons, tutoring
-- **Travel & events:** travel agent, event planning, photography
-- **Makers & retail:** crafts, clothing, gifts
-- **Professional services:** consulting, marketing, finance, real estate
+- **Home Services:** fencing, flooring, handyman and installation, landscaping and plants, cleaning
+- **Food & Drink:** bakery, catering, specialty foods
+- **Health & Beauty:** aesthetics, salon, fitness, wellness
+- **Arts & Education:** performing arts, dance, music lessons, tutoring
+- **Travel & Events:** travel agent, event planning, photography
+- **Makers & Retail:** crafts, clothing, gifts
+- **Professional Services:** consulting, marketing, finance, real estate
 
 Finalize the list during import (§9.1, step 2), when every business has been looked at.
 
@@ -621,7 +612,6 @@ Private bookmarks (§5.4), recently viewed (§13) and owner view counts (§13.1)
 |---|---|
 | Public endorsements ("likes") | Needs enough users to mean something, and a design that resists gaming |
 | Map view | Needs a map library and tiles. The list with distances covers the basic need |
-| Automatic claim verification | E.g. a code in a `<meta>` tag on the business website, or a code sent to the email on the listing. Manual checks are enough at this scale (§10.2) |
 | Richer analytics | Cloudflare Web Analytics and the counters in §6.6 cover v1 |
 | Semantic search (embeddings) | Matches by meaning instead of words, so "something for my kid's birthday" could find party entertainers. Only worth it if curated search terms prove insufficient |
 | Public reviews or comments | Needs its own moderation design |
@@ -635,7 +625,7 @@ Private bookmarks (§5.4), recently viewed (§13) and owner view counts (§13.1)
 
 The app runs as a **path zone** during the experiment phase. If it catches on, it moves to its own domain, and the main site redirects the old URLs.
 
-- The zone registry only supports single-segment prefixes, so the app claims **`/startup-guild`** and puts its pages under `/startup-guild/westerville`. That leaves room for other towns in the same app later. `/startup-guild` itself redirects to `/startup-guild/westerville`.
+- The zone registry only supports single-segment prefixes, so the app claims **`/startup-guild`** and puts its pages under `/startup-guild/westerville`. That leaves room for other towns in the same app later. `/startup-guild` should have a title, short description, show Westerville as a card, and then a card that says "Request a guild for my city"
 - Asset prefix `/wsg-static`, cookie prefix `wsg_`, health check at `/startup-guild/api/health`.
 - If the name changes (§17.4), the prefix changes with it. Settle the name before running `new-child-app`.
 - Moving domains later: change the base config value (§1), add 301 redirects on the main site from `/startup-guild/westerville/*` to the new domain, give the app its own `robots.txt` and sitemap, and remove its registry entry. Sessions don't carry over to a new domain, so users sign in again once.
@@ -644,10 +634,7 @@ The app runs as a **path zone** during the experiment phase. If it catches on, i
 
 The Map row in an earlier draft said distances are calculated from Uptown Westerville, while §8 estimates the visitor's location from their IP address. Pick one:
 
-- **IP estimate (§8 as written):** "Near you" means something without asking. Needs the Cloudflare headers to survive the main site's rewrite, plus MaxMind as a fallback, and is often only accurate to the city on mobile.
-- **Uptown by default, plus the "Near:" picker:** simpler, nothing to verify or maintain, and honest. "Near you" becomes "Near Uptown" until the visitor picks a ZIP or neighborhood.
-
-Recommendation: **Uptown plus the picker** for v1, since the directory covers a small area and IP estimates are rough there anyway. Add Cloudflare's headers later if visitors want it.
+- **Uptown by default, plus the "Near:" picker:** simpler, nothing to verify or maintain, and honest. "Near you" becomes "Near Uptown" until the visitor logs in and selects a home address, ZIP or neighborhood.
 
 ### 17.3 Service area (decided)
 
