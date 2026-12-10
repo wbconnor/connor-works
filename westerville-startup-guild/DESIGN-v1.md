@@ -3,17 +3,17 @@
 > A directory of small business owner/operators, makers, side hustlers and service providers in and around Westerville, Ohio.
 >
 > **Audience:** Claude Code (implementation) and Brent (owner/admin).
-> **Status:** v1 spec, derived from `DESIGN.md` (the full vision). Items marked **[ASSUMPTION]** are defaults chosen during design and can be changed. §17 lists open decisions, and §16 lists what's deferred past v1.
+> **Status:** v1 spec, derived from `DESIGN.md` (the full vision). Items marked **[ASSUMPTION]** are defaults chosen during design and can be changed. §18 lists open decisions, and §17 lists what's deferred past v1. App-specific deploy steps, including the seed data import, are in `DEPLOY.md`.
 
 ---
 
 ## 1. Overview
 
-Most visitors come to find a local business to support. They search, filter and browse without an account. Signed-in users can suggest new businesses and edits. Business owners claim their listings and manage them. Admins moderate.
+Most visitors come to find a local business to support. They search, filter and browse without an account. Signed-in users can suggest new businesses and edits. Business owners claim their listings, manage them and see how people find them (§13). Admins moderate.
 
 v1 aims to launch a trustworthy, searchable directory seeded with the ~115 businesses in `businesses.md`, with a moderation workflow.
 
-Paths in this doc are written relative to the app's base, shown as `{base}`. During the experiment phase the app is a path zone and `{base}` is `/startup-guild/westerville` (§17.1). Keep the base in one config value and build every link from it, so a later move to its own domain is a config change plus redirects.
+The app is a path zone on connor.works during the experiment phase (§18.1). It owns `/startup-guild`. Westerville's pages live under `/startup-guild/westerville`, written in this doc as `{base}`. Keep the base in one config value and build every link from it, so a later move to its own domain is a config change plus redirects.
 
 ---
 
@@ -22,16 +22,17 @@ Paths in this doc are written relative to the app's base, shown as `{base}`. Dur
 | Topic | Decision |
 |---|---|
 | Stack | Next.js 16 (App Router, Cache Components), TypeScript, Tailwind CSS |
-| Hosting | Railway: its own service in the shared `connor-works` project, as a path zone on connor.works (§17.1) |
+| Hosting | Railway: its own service in the shared `connor-works` project, as a path zone on connor.works (§18.1) |
 | Database | Its own `westerville_startup_guild` database and login role on the shared Postgres instance. ORM: Prisma |
 | Search | Postgres only: full-text search + `pg_trgm` + curated search terms on categories and businesses (§7) |
-| Visitor location | Never asked for with the browser prompt. Where distances are measured from is open (§17.2) |
+| Visitor location | Never asked for with the browser prompt. Distances are measured from Uptown Westerville, or from a signed-in user's saved area (§8) |
 | Map | No map view in v1. Distances only; detail pages link out to directions |
-| Auth | Passwordless email sign-in: the user enters their email and types a 6-digit code we send them (§14.1). No OAuth, no passwords |
-| Email to users | Resend, with this app's own API key (`EMAIL.md` Part 2). Sign-in codes always; notifications by email or in-app only, the user's choice (§11) |
+| Auth | Email and password, with email verification and a password reset flow (§15.1). No OAuth |
+| Email to users | Resend, with this app's own API key (`EMAIL.md` Part 2), through an outbox that retries and survives the daily limit (§11.3) |
 | Email to admins | The main site's existing `/api/notify` endpoint (`ARCHITECTURE.md` §12) |
-| Images | Cloudflare R2: this app's own bucket and custom subdomain (`ARCHITECTURE.md` §6) |
-| Cookies | Session cookie (signed-in users only) and one optional "near" preference, both scoped to `Path={base}`. No tracking, so no consent banner; footer link to the privacy policy |
+| Images | Cloudflare R2: this app's own bucket and custom subdomain (`ARCHITECTURE.md` §6). Cropped in the browser before upload (§15.2) |
+| Insights | A first-class feature: anonymous, aggregate counts of views, saves, searches, referrals and visitor areas, for owners and admins (§13) |
+| Cookies | The session cookie only, for signed-in users. No tracking cookies, so no consent banner; footer link to the privacy policy |
 | Spam protection | Cloudflare Turnstile (a free, usually invisible CAPTCHA alternative that checks a real person is submitting) + per-user and per-IP rate limits on every form that writes data or sends email |
 | Cookie prefix | `wsg_` |
 
@@ -42,9 +43,9 @@ Paths in this doc are written relative to the app's base, shown as `{base}`. Dur
 | Role | Can do |
 |---|---|
 | Visitor (anonymous) | Search, filter, browse, view businesses, report a problem, request removal of a listing (§10.5) |
-| User (signed in) | All of the above, plus suggest new businesses, suggest edits, save businesses and claim a business |
-| Owner | A user with a verified ownership of at least one business. Edits and unpublishes their own listings without approval (§10.3). Can see Insights about their business and their business's category |
-| Admin | Reviews the moderation queue, verifies claims, edits any listing, suspends listings and users, writes admin notes, manages categories and attributes |
+| User (signed in) | All of the above, plus suggest new businesses, suggest edits, save businesses, set their area for distances and claim a business. Submitting anything requires a verified email |
+| Owner | A user with a verified ownership of at least one business. Edits, unpublishes and removes their own listings without approval (§10.3, §10.5). Sees Insights for their business and its categories (§13.3) |
+| Admin | Reviews the moderation queue, verifies claims, edits any listing, suspends listings and users, writes admin notes, manages categories, attributes and service areas, sees all Insights |
 | Super admin | Everything an admin can do, plus promoting users to admin and demoting admins |
 
 Roles are stored as a single `role` field on the user. "Owner" isn't a role: it's derived from verified ownerships, which admins create when they approve a claim (§10.2). The first super admin is set with a one-off script (`pnpm set-role <user-id> super_admin`).
@@ -53,7 +54,15 @@ Roles are stored as a single `role` field on the user. "Owner" isn't a role: it'
 
 ## 4. Pages and routes
 
-### 4.1 Public
+### 4.1 Guild network
+
+| Route | Page |
+|---|---|
+| `/startup-guild` | Network landing page (§5.7): title, short description, a Westerville card and a "Request a guild for my city" card |
+| `/startup-guild/request` | Request a guild for another city (§5.7) |
+| `/startup-guild/api/health` | Health check |
+
+### 4.2 Public
 
 | Route | Page |
 |---|---|
@@ -62,23 +71,28 @@ Roles are stored as a single `role` field on the user. "Owner" isn't a role: it'
 | `{base}/search/advanced` | Advanced search: strict mode and the full filter panel |
 | `{base}/category/[slug]` | Category page: a pre-filtered search with a short intro. Good for SEO |
 | `{base}/business/[slug]` | Business detail (§5.3) |
-| `{base}/about` | What the guild is and how listings work |
-| `{base}/privacy` | Privacy policy, including how to delete your account |
+| `{base}/about` | About the guild (§5.8) |
+| `{base}/about/password-managers` | What password managers are, with links to popular ones (§5.9) |
+| `{base}/privacy` | Privacy policy, including what Insights collect and how to delete your account |
 | `{base}/request-removal/[slug]` | Removal request form for a listing (no sign-in needed) |
-| `{base}/sign-in` | Enter email, then enter the 6-digit code |
+| `{base}/sign-in` | Email and password, with a "Forgot password?" link |
+| `{base}/sign-up` | Create an account (§5.6) |
+| `{base}/forgot-password` | Request a password reset email (§15.1) |
+| `{base}/reset-password` | Set a new password from the emailed link (§15.1) |
 
-### 4.2 Signed in
+### 4.3 Signed in
 
 | Route | Page |
 |---|---|
-| `{base}/welcome` | First sign-in only: display name and notification preference (§11.1) |
+| `{base}/welcome` | First sign-in only: notification preference and optional area for distances (§11.1, §8) |
 | `{base}/suggest` | Suggest a new business |
 | `{base}/business/[slug]/suggest-edit` | Suggest an edit |
 | `{base}/business/[slug]/claim` | Claim this business (§10.2) |
-| `{base}/account` | Profile, notification preference, saved businesses, my businesses, my submissions and their status, notifications |
-| `{base}/account/businesses/[slug]` | Owner editor for a business they own |
+| `{base}/account` | Profile, password, notification preference, area, saved businesses, my businesses, my submissions and their status, notifications |
+| `{base}/account/businesses/[slug]` | Owner editor for a business they own (§5.5) |
+| `{base}/account/businesses/[slug]/insights` | Owner Insights (§13.3) |
 
-### 4.3 Admin (`{base}/admin`)
+### 4.4 Admin (`{base}/admin`)
 
 | Route | Page |
 |---|---|
@@ -86,11 +100,12 @@ Roles are stored as a single `role` field on the user. "Owner" isn't a role: it'
 | `{base}/admin/businesses` | All businesses, filterable by status, claimed and source |
 | `{base}/admin/businesses/[slug]` | Admin view: edit, status, owners, relations, admin notes, history |
 | `{base}/admin/users` | Users: suspend and unsuspend; super admins also change roles |
-| `{base}/admin/taxonomy` | Categories (with search terms) and attributes |
-| `{base}/admin/search` | Search insights: top queries and queries with no results (§7.5) |
+| `{base}/admin/taxonomy` | Categories (with search terms), attributes and service areas |
+| `{base}/admin/insights` | Site-wide Insights (§13.4) |
+| `{base}/admin/guild-requests` | Requests for guilds in other cities (§5.7) |
 | `{base}/admin/audit` | Audit log |
 
-`{base}/admin`, `{base}/account` and `{base}/welcome` are excluded from search engines (`noindex` and robots rules).
+`{base}/admin`, `{base}/account`, `{base}/welcome`, `{base}/sign-in`, `{base}/sign-up`, `{base}/forgot-password` and `{base}/reset-password` are excluded from search engines (`noindex` and robots rules).
 
 ---
 
@@ -104,34 +119,35 @@ From top to bottom:
 
 1. **Search bar**, large and prominent, with an "Advanced search" link below it.
 2. **Category chips**: 8–12 top-level categories, plus a "All categories" link.
-3. **Featured businesses**: 12 cards (6 on mobile, with a "Show 6 more" button) showing an image, business name and category. The image is the logo or first photo, or the category icon if there's neither (most imported listings). The selection rotates daily and fairly (§12.3): no business is featured twice until every published business has been featured once.
-4. **Recently viewed**: the visitor's last few business pages, read from their own browser (§13). Hidden when empty.
-5. **Preset searches**, as cards. Each one is a link to a search URL (§7.4):
+3. **Featured businesses**: 12 cards (6 on mobile, with a "Show 6 more" button) showing the card image (§15.2), business name and category. Listings without a photo show the category icon (most imported listings). The selection rotates daily and fairly (§12.3): no business is featured twice until every published business has been featured once.
+4. **Recently viewed**: the visitor's last few business pages, read from their own browser (§14). Hidden when empty.
+5. **Preset searches**, as cards. Each one is a link to a search URL (§7.4) and has a muted one-line explanation under its title:
    - **New to the guild**: sorted by date added, newest first.
    - **New businesses**: founded in the last 2 years.
    - **In season now**: businesses open for the season.
-   - **Near you**: sorted by distance (§8).
-   - **Most viewed**: list of businesses with the most views on this website
+   - **Near Uptown** (or **Near you** for a signed-in user with a saved area): sorted by distance (§8).
+   - **Most viewed**: sorted by views in the last 30 days (§13.2). View counts themselves are never shown publicly.
 
-"New to the guild" and "New businesses" sound alike, so the each card linking to the search preset includes a muted, one-line explanation.
+"New to the guild" and "New businesses" sound alike, so their explanations matter most.
 
 ### 5.2 Search results
 
-- A list of business cards: logo or category icon, name, categories, short description, area ("Uptown Westerville", "Serves Westerville and Sunbury") and approximate distance when the business has a location.
-- Sort: relevance (the default when there's a query), distance, newest added, name. Sorting by distance puts businesses without a location last.
+- A list of business cards: card image or category icon, name, categories, short description, service areas ("Serves Westerville and Sunbury") and approximate distance when the business has a location.
+- Sort: relevance (the default when there's a query), distance, most viewed, newest added, name. Sorting by distance puts businesses without a location last.
 - 24 results per page.
 - Filters sit beside the results on desktop and in a bottom sheet on mobile. Active filters show as removable chips above the results.
 - **Empty state:** suggest loosening the filters or turning off strict mode, and link to "Suggest a business".
 
 ### 5.3 Business detail page
 
-- Name, logo, photo gallery (up to 8 photos).
-- Categories and attribute badges (e.g. "Woman owned", "Black owned", "LGTQ+ friendly").
+- Banner image (the cover photo's banner crop, §15.2), name, logo, photo gallery (up to 8 photos).
+- Categories and attribute badges (e.g. "Woman owned", "Black owned", "LGBTQ+ friendly").
 - Short description, then the long description.
 - Contact: tap-to-call phone numbers, website, social links, shop and booking links.
+- Service areas.
 - Location, if the business has one:
-  - **Storefront:** full address and a "Get directions" link that opens the visitor's maps app (when giving the user directions to a business with unconfirmed or community confirmed details: show a splash screen and mention that data could possibly be out-of-date and user may want to verify location)
-  - **Home-based, mobile or online:** the area or service area only. Only show a home address if Owner approves.
+  - **Storefront:** full address and a "Get directions" link that opens the visitor's maps app. When the details are unconfirmed or older than 12 months (§10.6), the link first opens a short dialog: "This address comes from community posts and hasn't been confirmed by the owner recently. You may want to check with the business before you go." with **Get directions anyway** and **Cancel**.
+  - **Home-based, mobile or online:** the city or service areas only. A street address is shown only if the owner turns on `show_address`.
 - Hours, if provided. Seasonal months, if seasonal.
 - **Freshness line** under the address and hours: "Address and hours confirmed by the owner, March 2027" or "From community posts, not yet confirmed". When the details are unconfirmed or were last confirmed more than 12 months ago, add "Check with the business before visiting". See §10.6.
 - Year founded and ownership type, if known.
@@ -143,16 +159,85 @@ From top to bottom:
 
 ### 5.4 Account page
 
-- Display name, email, notification preference (§11.1) and sign-out.
+- Display name, email (change with confirmation, §15.1), password (change by entering the current one), notification preference (§11.1), area for distances (§8) and sign-out.
 - **Notifications**: the in-app inbox (§11.1). A badge in the site header shows the unread count.
 - **Saved**: businesses the user bookmarked. Private; nobody else sees them.
 - **My submissions**: every suggestion, edit, claim and report, with its status and the admin's note if it was rejected.
-- **My businesses**: links to the owner editor, with each listing's view counts (§13.1).
-- **Delete my account** (§13).
+- **My businesses**: links to the owner editor and Insights for each listing.
+- **Delete my account** (§14).
 
 ### 5.5 Owner editor
 
-A form covering every public field (§6.2), plus photos, a **"Details are still correct"** button (§10.6) and an **Unpublish listing** button (reversible; it doesn't delete the listing). Owners can't change the slug or suspend status. Shows the listing's daily views for the last 30 days (§13.1).
+A form covering every public field (§6.2), plus:
+
+- **Photos**, with the cropper and previews (§15.2).
+- **"Details are still correct"** (§10.6).
+- **Unpublish listing**: hides it from the public; the owner can republish at any time.
+- **Remove listing**: deletes it from the directory right away (§10.5), after a confirmation dialog. Only an admin can restore it.
+- A summary of the last 7 days of views and saves, linking to the full Insights page (§13.3).
+
+Owners can't change the slug or suspend status.
+
+### 5.6 Sign up, sign in and passwords
+
+- **Sign up:** display name, email, password and Turnstile. After sign-up the user is signed in and gets a verification email. They can browse and save businesses right away, but must verify their email before submitting anything (§15.1). Then `{base}/welcome` (§4.3).
+- **Sign in:** email and password, a "Forgot password?" link and a link to sign up.
+- **Password fields** (sign up, reset and change password) share one component:
+  - A live checklist of the rules (§15.1): "At least 10 characters" and "At least one special character (like ! or #)". Each item ticks as it's met.
+  - A show/hide toggle instead of a "confirm password" field, which works better with password managers.
+  - `autocomplete="new-password"` and `passwordrules="minlength: 10; required: special;"`, so browsers and password managers generate a password that passes.
+  - This sentence under the field: "Everyone should use a **password manager** to create a strong, unique password for every website they visit, including this one." The words "password manager" link to `{base}/about/password-managers` (§5.9), opening in a new tab so the form isn't lost.
+
+### 5.7 Guild network landing page (`/startup-guild`)
+
+- Title ("Startup Guild") and a short description: local directories of small businesses, run by and for each community.
+- A card for **Westerville**, linking to `{base}`, with a one-line description and the number of listed businesses.
+- A card for **Request a guild for my city**, linking to `/startup-guild/request`. The form asks for city, state, an optional note ("Why your city?") and an optional email to hear back, with Turnstile and rate limits. Requests are stored in `guild_requests` (§6.5), listed in the admin area and included in the hourly admin summary (§11.2).
+
+### 5.8 About page (`{base}/about`)
+
+Draft copy, to be expanded by Brent. Bracketed text is a placeholder.
+
+> **About the Westerville Startup Guild**
+>
+> The Westerville Startup Guild is a free directory of small, local businesses in and around Westerville, Ohio: owner-operators, makers, side hustles and service providers. It's here to make them easy to find and support.
+>
+> **Where the listings come from.** The first listings came from a community thread where neighbors shared businesses they run or love. Since then, anyone can suggest a business, and every suggestion is reviewed before it's published.
+>
+> **How listings work.** A listing marked "Managed by the owner" has been claimed and is kept up to date by the business itself. Other listings were created from community posts, so check the details with the business before you visit. If a listing is yours, you can claim it for free, update it, unpublish it or remove it. Anyone can report a problem or suggest an edit.
+>
+> **What we don't do.** There are no ads and no paid placement. Featured businesses rotate so every business gets a turn. We don't track you, sell your data or use tracking cookies. Insights for business owners are anonymous totals (see the privacy policy).
+>
+> **Who runs it.** [Brent to add: who you are and why you started the guild.]
+>
+> **Get in touch.** Email guild@connor.works. To help keep your accounts safe, read [why we recommend a password manager]({base}/about/password-managers).
+
+### 5.9 Password managers page (`{base}/about/password-managers`)
+
+Draft copy:
+
+> **Why you should use a password manager**
+>
+> A password manager is an app that creates, stores and fills in your passwords for you. You remember one strong password to unlock it, and it remembers the rest.
+>
+> **Why it matters.** When a website is breached, attackers try the stolen email and password on other sites. If you reuse passwords, one breach can unlock your email, bank and social media. A password manager makes it easy to use a different, strong password everywhere, because you never have to remember or type them.
+>
+> **Getting started.**
+> 1. Pick a password manager from the list below and install it on your phone and in your web browser.
+> 2. Choose a strong master password. A passphrase of four or more random words is strong and easy to remember.
+> 3. Turn on two-factor authentication for the password manager itself.
+> 4. Change your most important passwords first: email, banking, then everything else as you sign in.
+>
+> **Popular password managers**
+> - **[Bitwarden](https://bitwarden.com)**: free, open source and works on every device. A good place to start.
+> - **[1Password](https://1password.com)**: paid, polished, with good family plans.
+> - **[Proton Pass](https://proton.me/pass)**: free plan available, from the makers of Proton Mail.
+> - **[Apple Passwords](https://support.apple.com/guide/passwords/welcome/mac)**: built into iPhone, iPad and Mac.
+> - **[Google Password Manager](https://passwords.google.com)**: built into Chrome and Android.
+>
+> We don't earn anything from these links.
+
+External links use `rel="noopener noreferrer"`.
 
 ---
 
@@ -168,9 +253,10 @@ Every table has `id` (cuid), `created_at` and `updated_at` unless noted. Soft de
 - `role`: `user` | `admin` | `super_admin`
 - `status`: `active` | `suspended`, plus `suspended_reason`
 - `email_notifications` (boolean, chosen on the welcome page, §11.1)
+- `home_latitude`, `home_longitude` (nullable, rounded to 2 decimal places, about 1 km; §8), `home_label` (e.g. "43081" or "Genoa Township")
 - `last_sign_in_at`, `deleted_at`
 
-The auth library also manages its own tables for sessions and one-time sign-in codes.
+The auth library manages its own tables for password hashes, sessions and email verification and reset tokens (§15.1).
 
 **bookmarks**: `user_id`, `business_id` (unique together). No `updated_at`.
 
@@ -180,14 +266,12 @@ The auth library also manages its own tables for sessions and one-time sign-in c
 - `slug` (unique, from the name; changes keep a redirect, see `business_slug_history`)
 - `name` (required)
 - `short_description` (required, max 200 characters)
-- `long_description` (optional, limited Markdown - do not allow the heading tag (#), max 2,000 characters)
+- `long_description` (optional, max 2,000 characters, limited Markdown: paragraphs, bold, italic, bullet and numbered lists, and links. Headings, images, tables and raw HTML aren't allowed: a leading `#` is shown as plain text. Rendered through a sanitizer, with links marked `rel="nofollow ugc noopener"`)
 - `keywords` (text array, max 10 entries of 30 characters each: extra search terms specific to this business, e.g. `sourdough, wedding cakes`; §7.1)
 - `ownership_type`: `sole_proprietor` | `llc` | `corporation` | `partnership` | `employee_owned` | `cooperative` | `nonprofit` | `franchise` | `unknown`
 - `location_type`: `storefront` | `home_based` | `mobile` | `online` | `unknown`
-- `service_area`: `Westerville` | `Sunbury` | `Galena` | `New Albany` | `Delaware` | `Columbus` | `Polaris` | `Worthington` | `Minerva Park` 
-    (business to service area is one to many; more service areas can be added by admins; users can suggest additional service areas)
 - `owner_display_name` (optional, shown publicly, e.g. "Maya Steiger")
-- `date_founded` (year)
+- `year_founded` (integer, optional)
 - `seasonal_months` (int array, 1–12; empty means year-round)
 - `hours` (jsonb, per weekday open/close ranges, plus a free-text note like "by appointment")
 - `details_confirmed_at`, `details_confirmed_by` (§10.6)
@@ -198,18 +282,24 @@ The auth library also manages its own tables for sessions and one-time sign-in c
 - `added_by` (user, nullable for imported listings)
 - `published_at` (used for "new to the guild"; `created_at` is when the row was made, which may be before approval)
 - `search_vector` (generated `tsvector`, §7.1)
-- `deleted_at`
+- `deleted_at`, `deleted_by`
 
 "Claimed" isn't stored: a business is claimed when it has a verified ownership. Counts like number of locations are calculated, not stored.
+
+**service_areas**: places a business serves. Admins add, rename and reorder them.
+- `slug`, `name`, `sort_order`
+- Seeded with Westerville, Sunbury, Galena, New Albany, Delaware, Columbus, Polaris, Worthington and Minerva Park.
+
+**business_service_areas**: `business_id`, `service_area_id` (unique together). A business can serve many areas. Users can propose a new area in a suggestion (§10.4); an admin creates it when approving.
 
 **business_locations** (optional: a business can have none)
 - `business_id`, `label` (e.g. "Uptown shop")
 - `street`, `city`, `state`, `zip` (each optional; a city or ZIP alone is enough)
-- `latitude`, `longitude` (from geocoding, §9)
+- `latitude`, `longitude` (from geocoding)
 - `is_primary`
-- `show_address` (default `false` for `home_based`, `true` for `storefront`)
+- `show_address` (default `false` for `home_based`, `true` for `storefront`; only the owner or an admin acting on their request can turn it on for a home-based business)
 
-Location is optional (§17.3). A business with no location is listed normally, shows its service area if it has one, sorts last by distance, and is left out of "within X miles" filters. Home-based businesses store the exact point only if the owner provides an address, and the public page only shows the city.
+Location is optional (§18.3). A business with no location is listed normally, shows its service areas, sorts last by distance, and is left out of "within X miles" filters.
 
 **business_contacts**
 - `business_id`
@@ -217,7 +307,10 @@ Location is optional (§17.3). A business with no location is listed normally, s
 - `value`, `label` (optional, e.g. "Text only"), `sort_order`
 
 **business_images**
-- `business_id`, `storage_key`, `width`, `height`, `alt_text`, `is_logo`, `sort_order`, `uploaded_by`
+- `business_id`, `storage_key` (the normalized master image, §15.2), `width`, `height`, `alt_text` (required)
+- `kind`: `logo` | `cover` | `gallery`. At most one logo and one cover per business
+- `crops` (jsonb: a crop rectangle per use, e.g. `{ "card": {x, y, w, h}, "banner": {…}, "og": {…} }`)
+- `sort_order`, `uploaded_by`
 
 **business_slug_history**
 - `business_id`, `old_slug` (unique). Old URLs redirect to the current slug.
@@ -233,19 +326,19 @@ Location is optional (§17.3). A business with no location is listed normally, s
 **business_categories**: `business_id`, `category_id`, `is_primary`. At least one per business.
 
 **attributes**
-- `slug`, `name`, `group` (e.g. `identity`, `practices`), `description`
-- `self_identified_only` (boolean). When true, only the business's verified owner can set it. Used for identity attributes such as woman owned, minority owned, Black owned, veteran owned and LGBTQ+ owned.
+- `slug`, `name`, `group` (e.g. `identity`, `welcoming`, `practices`), `description`
+- `owner_only` (boolean). When true, only the business's verified owner can set it, or an admin acting on the owner's explicit request (recorded in the audit log). It's never set from imported data or user suggestions.
+
+Seed attributes include the identity attributes woman owned, minority owned, Black owned, veteran owned and LGBTQ+ owned, and the welcoming attribute LGBTQ+ friendly. All of them are `owner_only`: identity is self-identified, and a "friendly" badge is a promise only the business can make.
 
 **business_attributes**: `business_id`, `attribute_id`, `set_by` (user).
-
-Identity attributes are never set from imported data or user suggestions, only by the owner (or an admin acting on the owner's explicit request, which is recorded in the audit log).
 
 ### 6.4 Ownership and relations
 
 **ownerships**
 - `user_id`, `business_id` (unique together)
 - `role`: `owner` | `manager`
-- `verification_method`: `admin_manual` (the only method in v1; the enum leaves room for automatic methods later, §16)
+- `verification_method`: `admin_manual`
 - `verified_at`, `verified_by`
 - `revoked_at`
 
@@ -261,11 +354,11 @@ Identity attributes are never set from imported data or user suggestions, only b
 - `business_id` (null for `new_business` until approved)
 - `submitted_by` (user, null for anonymous reports and removal requests)
 - `submitter_relationship`: `owner` | `manager` | `customer` | `other` (asked on suggestions, claims and removal requests)
-- `proposed_data` (jsonb: the full proposed business for `new_business`, changed fields only for `edit`)
+- `proposed_data` (jsonb: the full proposed business for `new_business`, changed fields only for `edit`, including any proposed new service areas)
 - `base_data` (jsonb, `edit` only: the current values of the changed fields when the edit was submitted, so the queue can spot stale edits, §12.1)
 - `message` (the submitter's note; for claims, how the admin can verify them, §10.2)
 - `report_reason` (`report` only): `wrong_address` | `wrong_hours` | `closed` | `wrong_contact` | `other`
-- `contact_email` (anonymous reports and removal requests only), `email_confirmed_at` (removal requests stay out of the queue until the requester confirms, §10.5)
+- `contact_email` (anonymous reports and removal requests only), `email_confirmed_at` (§10.5)
 - `status`: `pending` | `approved` | `rejected` | `withdrawn` | `superseded` | `reviewed` (for `owner_edit_review` and `report`)
 - `reviewed_by`, `reviewed_at`, `review_note` (shown to the submitter)
 
@@ -274,6 +367,14 @@ Identity attributes are never set from imported data or user suggestions, only b
 **notifications**: the in-app inbox (§11.1).
 - `user_id`, `kind` (e.g. `submission_approved`), `submission_id`, `business_id`, `message`, `read_at`, `emailed_at`
 
+**email_outbox**: every email the app sends (§11.3).
+- `to`, `kind`, `priority` (1 = account security, 2 = confirmations, 3 = notifications), `subject`, `body`
+- `attempts`, `next_attempt_at`, `sent_at`, `last_error`
+- Sent rows are deleted after 30 days.
+
+**guild_requests**: requests for a guild in another city (§5.7).
+- `city`, `state`, `note`, `email` (optional), `status`: `new` | `noted` | `planned` | `declined`
+
 **admin_notes**: internal notes on a business, only visible to admins.
 - `business_id`, `author_id`, `parent_id` (for replies), `body`, `deleted_at`
 
@@ -281,17 +382,19 @@ Identity attributes are never set from imported data or user suggestions, only b
 - `actor_id` (null for system jobs), `action` (e.g. `business.suspend`, `user.role_change`), `entity_type`, `entity_id`
 - `before`, `after` (jsonb), `reason`
 
-Every admin action, owner edit, role change, status change and import writes an audit row.
+Every admin action, owner edit, role change, status change, password reset, email change and import writes an audit row.
 
-### 6.6 Counters
+### 6.6 Insights counters
 
-These tables hold counts only, with no visitor or user data. None has `id`, `created_at` or `updated_at`.
+These tables hold daily totals only, with no visitor or user identifiers (§13). None has `id`, `created_at` or `updated_at`. Rows older than 13 months are deleted.
 
-**search_query_days** (§7.5): `query`, `day`, `searches`, `zero_result_searches`. Unique on `query, day`.
-
-**business_view_days** (§13.1): `business_id`, `day`, `views`. Unique on `business_id, day`.
-
-**view_dedupe** (§13.1): `hash`, `day`. Unique on `hash`. Rows older than today are deleted daily.
+| Table | Columns | Unique on |
+|---|---|---|
+| **search_query_days** | `day`, `query`, `searches`, `zero_result_searches` | `day, query` |
+| **business_view_days** | `day`, `business_id`, `views`, `saves` | `day, business_id` |
+| **category_view_days** | `day`, `category_id`, `views` | `day, category_id` |
+| **business_referral_days** | `day`, `business_id`, `source_type` (`search` \| `category` \| `featured` \| `preset` \| `related` \| `direct` \| `external`), `source_value` (the normalized query, category slug or preset name; empty otherwise), `visits` | `day, business_id, source_type, source_value` |
+| **visitor_area_days** | `day`, `business_id` (null for site-wide), `area` (§13.1), `visits` | `day, business_id, area` |
 
 ---
 
@@ -305,8 +408,8 @@ The directory will have hundreds of businesses, not millions. Postgres handles t
 - `businesses.search_vector` combines, with weights:
   - **A:** name
   - **B:** category names and their `search_terms`, the business's own `keywords`, short description
-  - **C:** long description, service area, owner display name
-- Keep it up to date in the same transaction that writes the business, its categories or a category's search terms (an app-level helper, not triggers across tables).
+  - **C:** long description, service area names, owner display name
+- Keep it up to date in the same transaction that writes the business, its categories, its service areas or a category's search terms (an app-level helper, not triggers across tables).
 - GIN indexes on `search_vector` and a trigram index on `name`.
 
 Search terms live in both places. Category `search_terms` cover synonyms for the whole category ("donut" finds every bakery). Business `keywords` cover what's specific to one business ("sourdough", "quinceañera"). Keywords are weighted below the name and capped at 10 so keyword stuffing doesn't pay, and owner changes to them trigger an after-the-fact review (§10.3).
@@ -329,64 +432,38 @@ Every value of every filter has three states: **Any / Only / Exclude**. For exam
 
 Filters:
 - Category (multiple; each value has its own state)
+- Service area (multiple; each value has its own state)
 - Ownership type
 - Location type (storefront, home-based, mobile, online)
 - Attributes
 - In season now / seasonal / year-round
-- Founded (date range)
+- Year founded (range)
 - Added to the guild (date range)
-- Within X miles (1, 3, 5, 10, 25) (§8). Businesses without a location are left out, and the results say how many were left out
+- Within X miles (1, 3, 5, 10, 25) of Uptown or the user's saved area (§8). Businesses without a location are left out, and the results say how many were left out
 - Has a website
 - Claimed by owner
 
-All search state lives in the URL query string, e.g. `?q=cake&cat=bakery&own=-employee_owned&within=5`. Searches are shareable and bookmarkable, and preset searches are just stored URLs.
+All search state lives in the URL query string, e.g. `?q=cake&cat=bakery&area=sunbury&own=-employee_owned&within=5&sort=popular`. Searches are shareable and bookmarkable, and preset searches are just stored URLs.
 
-### 7.5 Search and category Insights
-
-User edit: this whole section
-
-Every search with a query adds to a daily count in `search_query_days` (§6.6), so admins can see what people look for and where the directory has gaps.
-
-- Count only the first page of a search, not pagination or filter changes.
-- Normalize the query first: lowercase, trimmed, whitespace collapsed, cut to 100 characters. Skip queries that look like an email address or phone number.
-- Skip requests from known bots by user agent (e.g. the `isbot` package).
-- Write the count after the response is sent (`after()`), so it doesn't slow searches down.
-- Delete rows older than 13 months.
-
-`{base}/admin/insights` shows the top queries (most common) and the queries with no results for the last 30 days. Admins close gaps by adding category search terms or business keywords. Once the app determines a user is a human, the app should record categories the user clicks on, and which business page(s) they eventually visit.
-
-Users don't suggest category search terms directly in v1: the no-results list already shows what people searched for. They can suggest business keywords as part of a suggested edit, and owners edit their own (§10.3).
-
-Insights should be treated as a first class feature. This is highly valuable for business owners. Eventually I would like to allow for premium accounts with more access to Insights.
+Users don't suggest category search terms directly in v1: the no-results list in Insights (§13.4) already shows what people searched for. They can suggest business keywords as part of a suggested edit, and owners edit their own (§10.3).
 
 ---
 
-## 8. Visitor location (no prompt)
+## 8. Visitor location
 
-Never ask for accurate location data in order to avoid the browser's location permission prompt. Measure distances from Uptown Westerville.
+v1 never asks for precise location, so the browser's location permission prompt never appears.
 
-User edit: Capture general location information to add to anonymized insights. 
+- **Anonymous visitors:** distances are measured from Uptown Westerville. The UI says so ("Distances from Uptown Westerville"), rounds to the nearest mile and labels distances "about".
+- **Signed-in users** can set an area on the welcome page or account page: a ZIP code, a neighborhood from a short list (Uptown, Polaris, Genoa, Sunbury, …) or a home address. The app geocodes it, stores only the point rounded to about 1 km and a short label (the ZIP or neighborhood, or for an address just its city), and **discards the address itself**. Distances and "Near you" then use that point, and the UI says "Distances from your area (43081) · Change".
+- **Insights** record a coarse visitor area (city-level, from Cloudflare's IP location headers) as anonymous daily totals only (§13.1). It's never used to personalize anything or stored per visitor.
+
+Because anonymous distances are the same for everyone, search results for anonymous visitors don't depend on request headers. Signed-in distances are rendered dynamically.
 
 ---
 
 ## 9. Data import
 
-User edit: this section should be moved to a DEPLOY.md file
-
-`businesses.md` is a copy of a community Facebook thread: 115 entries separated by `---`. Entries are inconsistent. The first line is usually the poster's name, which may be the owner or a fan of the business. They contain links, phone numbers and free text in no fixed order.
-
-### 9.1 Pipeline
-
-1. **Parse** (`scripts/import/parse.ts`): split entries, pull out URLs, phone numbers and emails with patterns, and write the remaining text to a staging JSON file, one object per entry.
-2. **Clean up** by hand, with LLM help if useful: business name, short description, categories and location type (`unknown` if the entry doesn't say) for each entry. Mark entries that aren't businesses as skipped. Every real business in the thread is included (§17.3). The output is a reviewed JSON file checked into the repo.
-3. **Geocode** addresses with the U.S. Census Geocoder (free, no API key, US addresses). Entries that name only a town or ZIP get its centroid. Entries with no location get no `business_locations` row.
-4. **Load** (`scripts/import/load.ts`): insert as `published` with `source = community_thread`, no ownership, no identity attributes, no hours, and `details_confirmed_at` left empty. Idempotent: re-running updates existing rows matched by a stable import key instead of creating duplicates.
-
-### 9.2 Privacy rules for imported data
-
-- Don't publish the poster's name as `owner_display_name` unless the entry makes clear they're the owner. Owners can add it after claiming.
-- Don't import home addresses. Use the town only.
-- Every imported listing shows the "Is this your business? Claim it or request removal" notice (§5.3).
+The ~115 seed listings come from `businesses.md`, a copy of a community Facebook thread. The pipeline (parse, clean up, geocode, load) and the privacy rules for imported data are in `DEPLOY.md` §1.
 
 ---
 
@@ -402,13 +479,13 @@ User edit: this section should be moved to a DEPLOY.md file
 | `suspended` | No | Admin only, with a required reason shown to the owner |
 | `rejected` | No | Admin, for a new-business suggestion that won't be listed |
 
-A suspended listing's owner can still view and edit it, and sees the reason. They can reply through a "Request review" button, which creates a submission. Deleting (setting `deleted_at`) is admin-only and is used for verified removal requests.
+A suspended listing's owner can still view and edit it, and sees the reason. They can reply through a "Request review" button, which creates a submission. Deleting (setting `deleted_at`) is used for removals: by a verified owner directly, or by an admin after a verified removal request (§10.5).
 
 ### 10.2 Claiming a business
 
-v1 verifies every claim by hand. Automatic methods are deferred (§16).
+v1 verifies every claim by hand.
 
-1. A signed-in user opens **Claim this business** and says whether they're the owner or a manager.
+1. A signed-in user with a verified email opens **Claim this business** and says whether they're the owner or a manager.
 2. The form asks how an admin can confirm it, with a few prompts and a free-text box: "Call the phone number on the listing and ask for me", "Message the business's Facebook or Instagram page", "I can reply from the business email address", or anything else.
 3. The claim is a `claim` submission. In the queue the admin also sees, automatically, whether the user's email address or its domain matches the listing's email or website. That's strong evidence, but never approves a claim by itself.
 4. The admin checks through the listing's own contact details, then approves or rejects. Approval creates an `ownerships` row with `verification_method = admin_manual`, switches the listing's status line to "Managed by the owner", and notifies the user (§11.1).
@@ -417,11 +494,13 @@ A business can have several owners or managers. Admins can also add, verify and 
 
 ### 10.3 Owner edits
 
-Owner edits go live immediately. Changes to the name, categories, keywords or website and social links also create an `owner_edit_review` submission, so an admin can review the change after the fact and revert it if it's abuse. Everything is recorded in the audit log.
+Owner edits go live immediately. Changes to the name, categories, keywords, service areas, attributes or website and social links also create an `owner_edit_review` submission, so an admin can review the change after the fact and revert it if it's abuse. Everything is recorded in the audit log.
 
 ### 10.4 Suggestions from users
 
 Suggestions for a new business, and suggested edits to an existing business, are `pending` submissions. An admin approves or rejects them, and can edit the proposed data before approving. When an owner exists, suggested edits to their listing are also shown to the owner on their account page and sent to them as a notification.
+
+The service area picker offers the existing areas plus **"Another area…"**, a free-text box. Proposed areas are shown to the admin, who creates the area when approving (or maps it to an existing one).
 
 Suggestion forms ask **"Is this your business?"** (`submitter_relationship`). If the answer is owner or manager:
 
@@ -431,22 +510,23 @@ Suggestion forms ask **"Is this your business?"** (`submitter_relationship`). If
 
 ### 10.5 Removal requests
 
-Anyone can request removal of a listing. Requests are queued and then reviewed daily - except for removal request from a verified owner, they get soft-deleted immediately.
+Anyone can request removal of a listing. A verified owner's removal happens immediately; every other request is queued and reviewed daily.
 
-1. The form asks for a reason, the requester's relationship to the listing and an email address -- unless the requestor is the owner. It's protected by Turnstile and rate limits.
-2. The app emails a confirmation link. The request reaches the queue only once it's confirmed. This stops drive-by and bot requests and gives the admin a way to reply. User edit: what happens if we're past our email limit for the day?
-3. Confirmed removal requests are first in the queue (§11.2).
-4. The admin verifies the requester through the listing's own contact details, the same way as a claim (§10.2). If the request looks credible, the admin can unpublish the listing while checking, since unpublishing is reversible and costs a legitimate listing little. Once verified, the admin deletes the listing. If it can't be verified, the admin restores it and replies to the requester.
+- **Verified owners** use **Remove listing** in the owner editor (or the removal page, which sends them there). After a confirmation dialog ("This removes your listing from the directory. To hide it temporarily instead, unpublish it."), the listing is soft-deleted right away (`deleted_at`, `deleted_by`). It's recorded in the audit log and included in the next admin summary. Only an admin can restore it.
+- **Signed-in users who aren't the owner** fill in a reason and their relationship to the listing. Their account email is already verified, so no confirmation email is needed.
+- **Anonymous requesters** also give an email address. The form is protected by Turnstile and rate limits. The app emails a confirmation link, and the request reaches the queue only once it's confirmed. This stops drive-by and bot requests and gives the admin a way to reply. If the email can't be sent within 24 hours (for example because of the daily email limit, §11.3), the request enters the queue anyway, flagged "email not confirmed", so it isn't lost.
+- Queued removal requests are first in the queue (§12.1). The admin verifies the requester through the listing's own contact details, the same way as a claim (§10.2). If the request looks credible, the admin can unpublish the listing while checking, since unpublishing is reversible and costs a legitimate listing little. Once verified, the admin deletes the listing. If it can't be verified, the admin restores it and replies to the requester.
 
-The quickest path for a real owner is to sign in, claim the listing and unpublish it themselves. The request form and the confirmation email both say so.
+The request form tells an owner of an unclaimed listing that the quickest path is to sign up, claim the listing and remove it themselves.
 
 A removal request for a claimed listing from someone who isn't its owner is handled like a report: the admin looks into it and contacts the owner.
 
 ### 10.6 Keeping details current
 
-Addresses and hours go out of date, and a wrong address sends someone to the wrong place. v1 limits that in four ways:
+Addresses and hours go out of date, and a wrong address sends someone to the wrong place. v1 limits that in five ways:
 
 - **Show how fresh the details are.** `details_confirmed_at` is set when the owner saves the listing or clicks "Details are still correct", or when an admin checks them. The detail page shows the date, and warns when details are unconfirmed or more than 12 months old (§5.3).
+- **Warn before directions.** For unconfirmed or stale details, "Get directions" opens a short dialog first (§5.3).
 - **Imported listings start with no hours.** Hours are only shown once an owner or admin has entered them.
 - **Ask owners to confirm.** Every 6 months, owners get a notification (§11.1): "Is your listing still correct?" with a one-click "Still correct" link and a link to the editor. A listing whose owner hasn't confirmed in 12 months is flagged in the admin businesses list.
 - **Let visitors report problems in one tap.** "Report a problem" on the detail page offers Wrong address, Wrong hours, Permanently closed, Wrong contact info and Other, with an optional note. It doesn't need a sign-in (Turnstile and rate limits instead) and creates a `report` submission. Reports on a claimed listing also notify the owner. Several "Permanently closed" reports raise the listing's place in the queue.
@@ -457,11 +537,12 @@ Addresses and hours go out of date, and a wrong address sends someone to the wro
 
 | Need | v1 approach |
 |---|---|
-| Signing in | A 6-digit code by email (§14.1). There are no passwords, so no resets. Account recovery is access to the email address |
-| Changing email address | Enter the new address and confirm it with a code sent there |
+| Signing in | Email and password (§15.1) |
+| Forgotten password | A reset link by email (§15.1) |
+| Confirming a new account's or new email address | A verification link by email (§15.1) |
 | Telling a user their submission was approved or rejected | Notification (§11.1) and the status on their account page |
 | Verifying a claim | Manual admin check (§10.2) |
-| Confirming a removal request | A confirmation link emailed to the requester (§10.5) |
+| Confirming an anonymous removal request | A confirmation link emailed to the requester (§10.5) |
 | Telling admins there's work in the queue | The main site's `/api/notify` endpoint (§11.2) |
 | Replying to someone who asked for a removal or reported a problem | The email they left, used manually by an admin |
 
@@ -471,18 +552,29 @@ Addresses and hours go out of date, and a wrong address sends someone to the wro
 - Every notification is written to `notifications` and shows in the in-app inbox, whatever the user's preference. A badge in the header shows the unread count. The account page lists them and marks them read.
 - **Email preference:** on first sign-in the welcome page asks "How should we tell you about your listings and suggestions?" with two choices: **Email me** (preselected) or **Only show them on the site**. Users change it on the account page. Emails go out only when `email_notifications` is on, except suspension notices, which are always emailed.
 - Every notification email has a "Stop emailing me" link that turns `email_notifications` off in one click, and matching `List-Unsubscribe` headers.
-- All notifications go through one `notify(user, kind, data)` function that writes the inbox row and sends the email if the user wants it.
+- All notifications go through one `notify(user, kind, data)` function that writes the inbox row and queues the email if the user wants it.
+
+Account security emails (verification, password reset, "your password was changed", "your email was changed") aren't notifications. They're always sent and don't depend on the preference.
 
 ### 11.2 Admin alerts
 
-Call the main site's `/api/notify` (`ARCHITECTURE.md` §12) over Railway's private network when a submission is created. Send at most one email per hour, summarizing the queue ("4 new submissions, 1 removal request"), so a busy day doesn't flood the inbox.
+Call the main site's `/api/notify` (`ARCHITECTURE.md` §12) over Railway's private network when a submission or guild request is created. Send at most one email per hour, summarizing the queue ("4 new submissions, 1 removal request, 1 listing removed by its owner"), so a busy day doesn't flood the inbox.
 
 ### 11.3 Sending email
 
 - Send through Resend with this app's own API key (`RESEND_API_KEY`), limited to sending on `connor.works` (`EMAIL.md` Part 2).
 - From `Westerville Startup Guild <guild@connor.works>` **[ASSUMPTION]**. Add `guild@` as an alias in Purelymail first, so replies don't bounce (`EMAIL.md` Part 1).
-- Resend's free plan allows 100 emails a day and 3,000 a month **across all connor.works apps**. Sign-in codes will be most of this app's mail. That's plenty at launch, but check Resend's usage page after launch and before any promotion. The next tier is $20/month.
-- Keep email templates plain: a short message, one link, the app's name. No tracking pixels or tracked links.
+- Keep templates plain: a short message, one link, the app's name. No tracking pixels or tracked links.
+
+**The outbox and the daily limit.** Resend's free plan allows 100 emails a day and 3,000 a month **across all connor.works apps**. With password sign-in, routine use sends little mail (verification, resets, notifications), but a busy day could still hit the limit. So every email goes through `email_outbox` (§6.5):
+
+1. The app tries to send right away. On success it records `sent_at`.
+2. On failure (a Resend error, a network problem, or the daily limit), the row stays queued with a backoff (`next_attempt_at`). A small retry job runs every 15 minutes **[ASSUMPTION]**: started from `instrumentation.ts` on server start, since the app runs as one instance.
+3. Queued mail goes out in priority order: account security first (resets, verification), then confirmations, then notifications.
+4. When the daily limit is hit, the app stops trying until it resets. Pages that promise an email say "Email is running slow right now; it may take a few hours to arrive." Notifications still appear in the in-app inbox straight away.
+5. Admin pages show a banner while sending is paused. Admin alerts go through the main site's Resend account too, so they may also be delayed. The app logs the pause, so it shows in Railway's logs either way.
+
+If the limit is hit more than occasionally, upgrade Resend (the next tier is $20/month) rather than adding workarounds.
 
 ---
 
@@ -492,7 +584,7 @@ Call the main site's `/api/notify` (`ARCHITECTURE.md` §12) over Railway's priva
 
 Pending submissions are **grouped by business**, so the admin sees everything about one listing together and an older request can't undo a newer one.
 
-- **Group order:** groups containing a confirmed removal request come first, then claims, then by the oldest pending item in the group.
+- **Group order:** groups containing a removal request come first, then claims, then by the oldest pending item in the group.
 - **Inside a group:** items newest first. For edits, a combined view shows each changed field with its current value and every proposed value, with who proposed it and when. The newest proposal for each field is selected by default.
 - **Stale edits:** each edit stores the values it was based on (`base_data`). If a field has changed since the edit was submitted, the queue marks it "changed since submitted" so the admin doesn't overwrite newer data by accident.
 - **Superseded edits:** when the admin approves values for a business, any other pending edit whose fields have all been decided is marked `superseded`. Its submitter gets a gentle note ("A newer change to this listing covered your suggestion. Thanks!") rather than a rejection.
@@ -501,10 +593,11 @@ Pending submissions are **grouped by business**, so the admin sees everything ab
 
 ### 12.2 Other admin tools
 
-- **Business admin view:** all fields, status changes (suspending requires a reason), owners (add, verify, revoke), related businesses, admin notes (threaded), a "details checked" button that sets `details_confirmed_at`, and the business's audit history.
+- **Business admin view:** all fields, status changes (suspending requires a reason), owners (add, verify, revoke), related businesses, admin notes (threaded), a "details checked" button that sets `details_confirmed_at`, restoring a removed listing, and the business's audit history.
 - **Users:** search, suspend and unsuspend (suspended users can't submit anything). Super admins can promote users to admin and demote admins. Admins can't change their own role.
-- **Taxonomy:** create, rename and reorder categories, and edit search terms. Attributes, with the `self_identified_only` flag.
-- **Search insights** (§7.5).
+- **Taxonomy:** create, rename and reorder categories and service areas, and edit search terms. Attributes, with the `owner_only` flag.
+- **Insights** (§13.4).
+- **Guild requests** (§5.7): a list grouped by city, with a count per city.
 - **Audit log:** filterable by actor, entity and action.
 
 ### 12.3 Featured rotation
@@ -515,80 +608,147 @@ Pick lazily on the first home page request of the day, inside a transaction with
 
 ---
 
-## 13. Privacy and trust
+## 13. Insights
 
-- **What's stored:** for signed-in users, their email, display name, notification preference, saved businesses and submissions. For anonymous visitors, **nothing on the server**: no visitor IDs, no view history, no stored IP addresses or locations. View counts and search counts (§6.6) are totals with no visitor data.
-- **Recently viewed** is kept in the visitor's own browser (`localStorage`, the last 20 businesses with name, slug and image) and never sent to the server. A "Clear" link sits next to it. Because nothing leaves the device and it's used only to show the visitor their own history, it needs no consent banner. The privacy policy explains it.
-- **Cookies:** the session cookie (signed-in users) and `wsg_near` (only if the visitor sets it). Neither is used for tracking, so v1 shows a footer notice and privacy policy link instead of a consent banner.
-- **Analytics**: Cloudflare Web Analytics, which is cookieless and doesn't track individuals.
-- **Account deletion:** users can delete their account from the account page. It removes their personal data (email, display name, bookmarks, notifications), keeps their approved contributions without their name, and revokes their ownerships.
-- **Identity attributes** are self-identified by owners only (§6.3).
-- **Home addresses** are never public unless the owner chooses to show them (§6.2).
+Insights show owners and admins how people find and use the directory. They're a first-class feature: valuable to business owners and a reason to claim a listing. They're built from **anonymous daily totals** (§6.6). Nothing records who a visitor is or follows one person across pages or days, and there's no challenge page or spinner.
 
-### 13.1 View counts for owners
+### 13.1 What's collected
 
-User edit: Owners see how many people viewed and saved (favorited) each listing, per day for the last 7 days, without users being tracked and without a challenge page or spinner. We may allow users to opt-in to tracking in the future, in exchange for premium features - or premium features can be made available for a low, annual fee (may allow power users to have access to premium features for free). Owners have limited premium features, unless they opt-in to a premium account
+- **Searches:** each search with a query adds to `search_query_days`.
+  - Count only the first page of a search, not pagination or filter changes.
+  - Normalize the query first: lowercase, trimmed, whitespace collapsed, cut to 100 characters. Skip queries that look like an email address or phone number.
+- **Views:** a business detail page view adds to `business_view_days`; a category page view adds to `category_view_days`. Views are counted with the "real person" beacon (§13.2), so they're views, not unique people.
+- **Saves:** adding a bookmark adds to `saves` in `business_view_days`.
+- **Referrals:** how a visitor reached a business page. Search and category pages, the featured grid, presets and related-business links note where the visitor is in the tab's `sessionStorage` (e.g. "search: cake" or "category: bakery"). The detail page's beacon sends that context along, and the server adds to `business_referral_days`. Visitors from other websites count as `external` (from the referrer's domain only), and everyone else as `direct`. `sessionStorage` stays in that browser tab, is cleared when the tab closes and is never sent anywhere except as this one value.
+- **Visitor area:** each counted view adds to `visitor_area_days`, for the business and site-wide. The area comes from Cloudflare's visitor location headers (`cf-ipcity`, `cf-region`, turned on with the free "Add visitor location headers" Managed Transform) and is bucketed into the service area names, "Elsewhere in Ohio", "Outside Ohio" or "Unknown". The headers are read and bucketed in the same request and never stored. Verify that the headers survive the main site's rewrite before relying on them.
 
-- **Count with a beacon, not the page request.** The detail page sends a small `navigator.sendBeacon()` request after it has been visible for 5 seconds. Most bots and link previewers never run JavaScript or never stay that long, so they never count. Visitors don't notice anything.
-- **Drop obvious bots.** Ignore beacons whose user agent is a known bot (`isbot`), and requests without a valid page token (a short-lived signed value embedded in the page, so the endpoint can't simply be called in a loop).
-- **Store totals only:** increment `business_view_days` for the business and day.
-- Rate-limit the beacon endpoint per IP. Admins and the listing's own owners aren't counted.
+All counts are written after the response is sent (`after()`), so they don't slow pages down.
 
-This keeps the counts approximate but honest. Label them "about" in the owner editor, like distances.
+### 13.2 Telling people from bots
+
+- **Count with a beacon, not the page request.** Pages send a small `navigator.sendBeacon()` request after they've been visible for 5 seconds. Most bots and link previewers never run JavaScript or never stay that long, so they never count. Visitors don't notice anything.
+- **Drop obvious bots.** Ignore requests whose user agent is a known bot (`isbot`), and requests without a valid page token (a short-lived signed value embedded in the page, so the endpoint can't simply be called in a loop). Searches from known bots aren't counted either.
+- **Rate-limit** the beacon endpoint per IP.
+- **Don't count insiders.** Admins and the listing's own owners aren't counted.
+
+Counts are approximate but honest. Label them "about" wherever they're shown.
+
+### 13.3 Owner Insights
+
+On `{base}/account/businesses/[slug]/insights`, for each listing they own, owners see the **last 7 days**:
+
+- **Views and saves** per day, with the total compared with the previous 7 days.
+- **How people found you:** visits by source (search, category, featured, related listings, other websites, direct).
+- **Searches that led to you:** the top search queries that led to a visit. A query is shown only if it was searched at least 3 times in the period, so one person's unusual search can't be read back.
+- **Where visitors are from:** visits by area. Areas with fewer than 5 visits are merged into "Other".
+- **Your categories:** for each of the listing's categories, total category page views and the top searches in that category, plus the listing's share of visits from that category ("You got 18% of visits from the Bakery page"). Owners never see another business's individual numbers.
+
+Longer history and more breakdowns are candidates for premium accounts later (§17).
+
+### 13.4 Admin Insights
+
+`{base}/admin/insights` shows the same views site-wide, for the last 30 days by default:
+
+- Top search queries and **queries with no results**. Admins close gaps by adding category search terms or business keywords.
+- Most viewed and most saved businesses and categories.
+- Referral sources and visitor areas.
+- Per-business Insights for any business, without the 3- and 5-visit thresholds.
+
+### 13.5 "Most viewed"
+
+The "Most viewed" preset and sort (§5.1, §5.2) rank by `business_view_days.views` over the last 30 days. Only the order is public, never the numbers. Because popular listings get more views from being shown first, featured rotation (§12.3) stays the fair way onto the home page.
 
 ---
 
-## 14. Tech details
+## 14. Privacy and trust
 
-### 14.1 Auth
+- **What's stored:** for signed-in users, their email, display name, password hash, notification preference, rounded area point (if they set one), saved businesses and submissions. For anonymous visitors, **nothing that identifies them**: no visitor IDs, no view history, no stored IP addresses or locations. Insights are anonymous daily totals (§13).
+- **In the visitor's browser:** "Recently viewed" in `localStorage` (the last 20 businesses with name, slug and image, with a "Clear" link) and the current tab's referral context in `sessionStorage` (§13.1). The first never leaves the device. The second is sent only as part of an anonymous count. Neither is a cookie or identifies anyone, so v1 has no consent banner. The privacy policy explains both.
+- **Cookies:** only the session cookie, for signed-in users.
+- **Analytics**: Cloudflare Web Analytics, which is cookieless and doesn't track individuals, plus Insights (§13).
+- **Account deletion:** users can delete their account from the account page. It removes their personal data (email, display name, password hash, area, bookmarks, notifications), keeps their approved contributions without their name, and revokes their ownerships. Anonymous Insights totals are unaffected because they never contained the user.
+- **Identity and welcoming attributes** are set by owners only (§6.3).
+- **Home addresses** are never public unless the owner chooses to show them (§6.2).
 
-- **Better Auth** **[ASSUMPTION]** with its email OTP plugin, the Prisma adapter and database sessions.
-- Session cookie name starts with `wsg_`, scoped to `Path={base}`.
+---
+
+## 15. Tech details
+
+### 15.1 Auth
+
+- **Better Auth** **[ASSUMPTION]** with email and password, the Prisma adapter and database sessions (30 days, renewed while in use). It hashes passwords with scrypt and stores verification and reset tokens in its own tables.
+- **Password rules**, enforced on the server for sign-up, reset and change, and mirrored in the form's live checklist (§5.6):
+  - At least 10 characters (and at most 128).
+  - At least one special character: anything that isn't a letter or a number, including a space.
+  - **[ASSUMPTION]** Also reject passwords found in known data breaches, using Better Auth's Have I Been Pwned check. It sends only the first 5 characters of the password's hash, never the password.
+- **Email verification:** sign-up sends a verification link that expires after 24 hours, with a "Resend link" button on the account page. Unverified users can sign in, browse and save, but can't submit suggestions, edits, claims or removal requests until they verify.
+- **Sign-in:** a wrong email or password gets one generic message ("Email or password is incorrect"), so the form doesn't reveal which emails have accounts. After 5 failed attempts for one account in 15 minutes, that account's sign-in pauses for 15 minutes, with a message saying so and a link to reset the password.
+- **Password reset:**
+  1. `{base}/forgot-password` asks for an email, with Turnstile. It always answers "If there's an account for that email, we've sent a link to reset your password", whether or not the account exists.
+  2. The email links to `{base}/reset-password?token=…`. The token is single-use and expires after 1 hour.
+  3. The reset page shows the password field (§5.6). On success, all of the user's other sessions are signed out, the user is signed in, and a "Your password was changed" email is sent. If they didn't do it, that email tells them to reset their password again and reply to it.
+  4. Resetting a password doesn't unsuspend a suspended user.
+- **Changing a password** from the account page needs the current password, signs out other sessions and sends the same "Your password was changed" email.
+- **Changing an email address** sends a verification link to the new address; the change applies once it's clicked. The old address gets a notice.
+- A first sign-in goes to `{base}/welcome` (§4.3).
+- Session cookie name starts with `wsg_`, scoped to `Path=/startup-guild` so one account works across future guild cities.
 - Suspended users are signed out and can't sign back in.
 
-### 14.2 Images
+### 15.2 Images
 
-- Owners and admins upload images. Users suggesting a business don't, in v1.
-- Accept JPEG, PNG, WebP and HEIC up to 10 MB. Resize with `sharp` on upload to WebP at 400 px (cards and logos) and 1600 px (gallery), and strip EXIF data, which can include GPS coordinates.
-- Store in this app's own R2 bucket, served from its own custom subdomain. Pre-sizing on upload matters because child apps run with `images.unoptimized: true`.
+Owners and admins upload images. Users suggesting a business don't, in v1.
 
-User edit: We should allow admins/owners to crop/resize images so they fit nicely before saving. We should show a preview of the image in different uses: card, business detail banner image, etc.
+- **Kinds:** one **logo** (square), one **cover** photo and up to 8 **gallery** photos. The cover provides the card image and the detail page banner.
+- **Crop before saving.** After picking a file, the browser shows a cropper (e.g. `react-easy-crop` **[ASSUMPTION]**) with a frame for each use, and **live previews** of how the image will look:
+  - Logo: square, previewed in a card and on the detail page.
+  - Cover, card crop: 4:3, previewed in a search result card and a featured card.
+  - Cover, banner crop: 3:1, previewed as the detail page banner at phone and desktop widths.
+  - Cover, Open Graph crop: 1.91:1, previewed as a link preview.
+  - Gallery: free crop, previewed as a thumbnail.
 
-### 14.3 Caching
+  Alt text is required before saving.
+- **On the server:** the app receives the original and the crop rectangles, strips EXIF data (which can include GPS coordinates), saves a normalized master (WebP, longest edge 2,400 px) and generates each variant with `sharp`: logo 512 px, card 800×600, banner 1,800×600, Open Graph 1,200×630, gallery 1,600 px with 400 px thumbnails. Crops are stored in `business_images.crops`, so an image can be re-cropped later from the master without uploading it again.
+- **Formats:** JPEG, PNG and WebP up to 10 MB. Not HEIC: `sharp`'s prebuilt binaries can't decode it, and iPhones convert HEIC photos to JPEG when they're picked in a browser upload anyway.
+- Store in this app's own R2 bucket, served from its own custom subdomain. Pre-sizing matters because child apps run with `images.unoptimized: true`.
 
-- Business pages, category pages and the home page are cached (`'use cache'`) and invalidated by tag when a business or category changes. The featured section is cached until midnight (§12.3).
+### 15.3 Caching
+
+- Business pages, category pages and the home page are cached (`'use cache'`) and tagged. Tags are invalidated when a business, category or service area changes (`updateTag` in Server Actions, so the editor sees their change immediately). The featured section is cached until midnight (§12.3).
 - Search results render dynamically.
 
-### 14.4 Rate limits
+### 15.4 Rate limits
 
 Per user and per IP, stored in Postgres (no Redis needed at this scale):
 
 | Action | Limit |
 |---|---|
-| Sign-in codes | 3 per email per 15 minutes, 10 per IP per hour |
+| Sign-in attempts | 5 failed per account per 15 minutes (§15.1), 30 per IP per hour |
+| Sign-ups | 5 per IP per hour |
+| Password reset and verification emails | 3 per email per hour, 10 per IP per hour |
 | Suggestions and edits | 10 per user per day |
 | Claims | 5 per user per day |
 | Reports | 10 per IP per day |
 | Removal requests | 3 per IP per hour |
+| Guild requests | 3 per IP per day |
+| Insights beacon | 120 per IP per hour |
 
-When someone hits a limit, the form says so plainly, with when they can try again: "You've sent 10 suggestions today. Thank you! You can send more tomorrow." Never fail silently or show a generic error. Server actions and API routes return HTTP 429 with the same message.
+When someone hits a limit, the form says so plainly, with when they can try again: "You've sent 10 suggestions today. Thank you! You can send more tomorrow." Never fail silently or show a generic error. Server actions and API routes return HTTP 429 with the same message. The beacon fails silently, since visitors never see it.
 
-### 14.5 SEO
+### 15.5 SEO
 
-- Business and category pages are server-rendered with unique titles and descriptions, JSON-LD and Open Graph images (the logo or first photo).
-- The app serves its own sitemap at `{base}/sitemap.xml`, listing every published business and category. 
-    User edit: how is the sitemap updated as businesses and categories are added?
-- The main site owns `/robots.txt` and `/sitemap.xml`. It needs two small changes, which the `new-child-app` skill makes: a `childAppDisallow` block for `{base}/admin`, `{base}/account` and `{base}/welcome`, and a `Sitemap:` line in `robots.txt` pointing at the app's sitemap.
-- Also add a project card for the guild on the connor.works home page (`app/projects.ts`).
+- Business and category pages are server-rendered with unique titles and descriptions, JSON-LD and Open Graph images (the cover's Open Graph crop, or the logo).
+- **Sitemap:** `{base}/sitemap.xml` is generated by a `sitemap.ts` file in the `{base}` route folder, which Next.js supports in any route segment. It reads every published business and category from the database, with `lastModified` from `updated_at`. The result is cached and tagged `sitemap`, and that tag is invalidated whenever a business is published, unpublished, removed or renamed, or a category changes. So the sitemap updates itself; there's nothing to run by hand. Search engines find it through `robots.txt` and re-read it on their own schedule (Google no longer accepts sitemap "pings").
+- The main site owns `/robots.txt` and `/sitemap.xml`. It needs two small changes, which the `new-child-app` skill makes: a `childAppDisallow` block for the `noindex` paths in §4.4, and a `Sitemap:` line in `robots.txt` pointing at the app's sitemap.
+- Also add a project card for the guild on the connor.works home page (`app/projects.ts`), linking to `/startup-guild`.
 
-### 14.6 Testing
+### 15.6 Testing
 
-- Unit tests for search ranking (a fixture set of businesses and queries with expected top results, including misspellings, category expansion and business keywords), the filter URL format, location fallbacks, featured rotation fairness, query normalization and the import parser.
-- Integration tests for sign-in, submission approval, queue grouping and superseding, claiming, removal confirmation, owner edits, rate-limit messages and permission checks per role.
+- Unit tests for search ranking (a fixture set of businesses and queries with expected top results, including misspellings, category expansion and business keywords), the filter URL format, password rules, featured rotation fairness, query normalization, area bucketing, the Markdown sanitizer and the import parser.
+- Integration tests for sign-up, verification, sign-in lockout, password reset, submission approval, queue grouping and superseding, claiming, owner removal, removal confirmation, the email outbox under a simulated daily limit, owner edits, Insights thresholds, rate-limit messages and permission checks per role.
 
 ---
 
-## 15. Seeded taxonomy
+## 16. Seeded taxonomy
 
 Start with categories drawn from the seed data, e.g.:
 
@@ -600,47 +760,44 @@ Start with categories drawn from the seed data, e.g.:
 - **Makers & Retail:** crafts, clothing, gifts
 - **Professional Services:** consulting, marketing, finance, real estate
 
-Finalize the list during import (§9.1, step 2), when every business has been looked at.
+Finalize the list during import (`DEPLOY.md` §1.1, step 2), when every business has been looked at. Service areas are seeded as listed in §6.2.
 
 ---
 
-## 16. Deferred past v1
-
-Private bookmarks (§5.4), recently viewed (§13) and owner view counts (§13.1) moved into v1.
+## 17. Deferred past v1
 
 | Feature | Why it waits |
 |---|---|
+| Premium accounts | Ideas so far: owners get limited Insights for free and more with a premium account (longer history, more breakdowns); visitors get premium features for a low annual fee, or by opting in to tracking. Opting in to tracking would need real, revocable consent and privacy policy changes, so design it separately |
 | Public endorsements ("likes") | Needs enough users to mean something, and a design that resists gaming |
 | Map view | Needs a map library and tiles. The list with distances covers the basic need |
-| Richer analytics | Cloudflare Web Analytics and the counters in §6.6 cover v1 |
+| Two-factor authentication | Better Auth supports it; add it once owners manage listings that matter to them |
 | Semantic search (embeddings) | Matches by meaning instead of words, so "something for my kid's birthday" could find party entertainers. Only worth it if curated search terms prove insufficient |
 | Public reviews or comments | Needs its own moderation design |
 | User-uploaded photos on suggestions | Moderation load |
 
 ---
 
-## 17. Open decisions
+## 18. Open decisions
 
-### 17.1 Path and future domain (decided)
+### 18.1 Path and future domain (decided)
 
 The app runs as a **path zone** during the experiment phase. If it catches on, it moves to its own domain, and the main site redirects the old URLs.
 
-- The zone registry only supports single-segment prefixes, so the app claims **`/startup-guild`** and puts its pages under `/startup-guild/westerville`. That leaves room for other towns in the same app later. `/startup-guild` should have a title, short description, show Westerville as a card, and then a card that says "Request a guild for my city"
+- The zone registry only supports single-segment prefixes, so the app claims **`/startup-guild`**. Westerville's pages live under `/startup-guild/westerville`, and `/startup-guild` is the network landing page (§5.7).
 - Asset prefix `/wsg-static`, cookie prefix `wsg_`, health check at `/startup-guild/api/health`.
-- If the name changes (§17.4), the prefix changes with it. Settle the name before running `new-child-app`.
-- Moving domains later: change the base config value (§1), add 301 redirects on the main site from `/startup-guild/westerville/*` to the new domain, give the app its own `robots.txt` and sitemap, and remove its registry entry. Sessions don't carry over to a new domain, so users sign in again once.
+- If the name changes (§18.4), the prefix changes with it. Settle the name before running `new-child-app`.
+- Moving domains later: change the base config value (§1), add 301 redirects on the main site from `/startup-guild/*` to the new domain, give the app its own `robots.txt` and sitemap, and remove its registry entry. Sessions don't carry over to a new domain, so users sign in again once.
 
-### 17.2 Where distances are measured from
+### 18.2 Where distances are measured from (decided)
 
-The Map row in an earlier draft said distances are calculated from Uptown Westerville, while §8 estimates the visitor's location from their IP address. Pick one:
+From Uptown Westerville, or from a signed-in user's saved area (§8). No IP-based location for distances.
 
-- **Uptown by default, plus the "Near:" picker:** simpler, nothing to verify or maintain, and honest. "Near you" becomes "Near Uptown" until the visitor logs in and selects a home address, ZIP or neighborhood.
+### 18.3 Service area (decided)
 
-### 17.3 Service area (decided)
+Location is optional. Every real business in the community thread is listed, on the assumption that a business that made the list is nearby or serves the area. Businesses without a location are still searchable and browsable; they just can't appear in distance filters (§6.2, §7.4). Service areas (§6.2) describe where a business works.
 
-Location is optional. Every real business in the community thread is listed, on the assumption that a business that made the list is nearby or serves the area. Businesses without a location are still searchable and browsable; they just can't appear in distance filters (§6.2, §7.4).
-
-### 17.4 Name and scope
+### 18.4 Name and scope
 
 "Startup Guild" suggests membership and new businesses, but the directory includes established businesses and doesn't have members. Options:
 
