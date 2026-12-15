@@ -206,11 +206,9 @@ Draft copy, to be expanded by Brent. Bracketed text is a placeholder.
 >
 > **How listings work.** A listing marked "Managed by the owner" has been claimed and is kept up to date by the business itself. Other listings were created from community posts, so check the details with the business before you visit. If a listing is yours, you can claim it for free, update it, unpublish it or remove it. Anyone can report a problem or suggest an edit.
 >
-> **What we don't do.** There are no ads and no paid placement. Featured businesses rotate so every business gets a turn. We don't track you, sell your data or use tracking cookies. Insights for business owners are anonymous totals (see the privacy policy). 
+> **What we don't do.** There are no ads and no paid placement. Featured businesses rotate so every business gets a turn. Insights for business owners are anonymous totals (see the privacy policy). In the future I hope to offer a paid option for businesses to access better Insights, and an option to allow users to turn on tracking -- but users would always be able to see their "tracking profile" so that they know what is being supplied to businesses, and we would never sell data to third parties.
 >
-> User edit: In the future I hope to offer a paid option for businesses to access better Insights, and an option to allow users to turn on tracking -- but users would always be able to see their "tracking profile" so that they know what is being supplied to businesses.
->
-> **Who runs it.** User edit: My name is Brent, and my greatest hope for this website is to be part of a movement to disrupt the Monopoly game which is currently running our lives. I hope that by making it easier for users to search small, local businesses we can take a chunk out of the mega corporations' bottom line. I believe that keeping our money in the community as much as possible is the best way to regrow what we're losing to the mega corps siphoning value out of our communities.
+> **Who runs it.** My name is Brent, and my greatest hope for this website is to be part of a movement to disrupt the Monopoly game which is currently running our lives. I hope that by making it easier for users to search small, local businesses we can take a chunk out of the mega corporations' bottom line. I believe that keeping our money in the community as much as possible is the best way to regrow what we're losing to the mega corps siphoning value out of our communities.
 >
 > **Get in touch.** Email guild@connor.works. To help keep your accounts safe, read [why we recommend a password manager]({base}/about/password-managers).
 
@@ -801,15 +799,3 @@ From Uptown Westerville, or from a signed-in user's saved area (§8). No IP-base
 ### 18.3 Service area (decided)
 
 Location is optional. Every real business in the community thread is listed, on the assumption that a business that made the list is nearby or serves the area. Businesses without a location are still searchable and browsable; they just can't appear in distance filters (§6.2, §7.4). Service areas (§6.2) describe where a business works.
-
-### 18.4 Name and scope
-
-"Startup Guild" suggests membership and new businesses, but the directory includes established businesses and doesn't have members. Options:
-
-| Name | Path | Notes |
-|---|---|---|
-| Westerville Startup Guild | `/startup-guild/westerville` | Keep it, and make "join the guild" mean claiming your listing |
-| Westerville Small Business Guild | `/small-business-guild/westerville` | Keeps "guild" and the claim-to-join idea; drops "startup" |
-| Hometown Guild: Westerville | `/hometown-guild/westerville` | Works for other towns later; "guild" still means owners who've claimed |
-| Westerville Local | `/local/westerville` | Plain and descriptive; no membership implied |
-| Made in Westerville | `/made-in/westerville` | Warm, but undersells service businesses |
