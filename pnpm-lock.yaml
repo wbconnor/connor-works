@@ -167,8 +167,8 @@ importers:
   .:
     dependencies:
       '@connor-works/config':
-        specifier: github:wbconnor/connor-works-config#v0.1.0
-        version: https://codeload.github.com/wbconnor/connor-works-config/tar.gz/2045324c5dafe1ce1a1a35ca9713e23c5430bb62(eslint-config-next@16.4.0(@typescript-eslint/parser@8.71.1(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))
+        specifier: github:wbconnor/connor-works-config#v0.2.0
+        version: https://codeload.github.com/wbconnor/connor-works-config/tar.gz/09ca7b9ae3ced5c43c4b559a6ffee5e159c6ac1c(eslint-config-next@16.4.0(@typescript-eslint/parser@8.71.1(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))
       next:
         specifier: 16.4.0
         version: 16.4.0(@babel/core@7.29.7(supports-color@7.2.0))(@types/node@20.19.43)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -286,9 +286,9 @@ packages:
     resolution: {integrity: sha512-Vj1jF3cPfxg7OAfoI7QnVKLoILlm2JF9pnVHrX8qx7AHMiYWT+NDAA7jChlNgRS4WTLc/fD1lXLmPixluj+3Gg==}
     engines: {node: '>=6.9.0'}
 
-  '@connor-works/config@https://codeload.github.com/wbconnor/connor-works-config/tar.gz/2045324c5dafe1ce1a1a35ca9713e23c5430bb62':
-    resolution: {gitHosted: true, integrity: sha512-NHYxnxSeycnzIW3tsGQWB5AXbVvOZ8sHrQwORpP2xtEPWVKwNZzWGcTngrO8stO194PtL0ggpRtbwV6CWJCMyQ==, tarball: https://codeload.github.com/wbconnor/connor-works-config/tar.gz/2045324c5dafe1ce1a1a35ca9713e23c5430bb62}
-    version: 0.1.0
+  '@connor-works/config@https://codeload.github.com/wbconnor/connor-works-config/tar.gz/09ca7b9ae3ced5c43c4b559a6ffee5e159c6ac1c':
+    resolution: {gitHosted: true, integrity: sha512-QAssL1NN8bDCw1l6bTSa+zeB3YERXRhf4Hb75aYOhCuSVf+ypH9wHn2pvrdlF7d2BdEjrofOkyyD7HXL/2APdQ==, tarball: https://codeload.github.com/wbconnor/connor-works-config/tar.gz/09ca7b9ae3ced5c43c4b559a6ffee5e159c6ac1c}
+    version: 0.2.0
     peerDependencies:
       eslint: ^9
       eslint-config-next: ^16
@@ -2651,7 +2651,7 @@ snapshots:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@connor-works/config@https://codeload.github.com/wbconnor/connor-works-config/tar.gz/2045324c5dafe1ce1a1a35ca9713e23c5430bb62(eslint-config-next@16.4.0(@typescript-eslint/parser@8.71.1(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))':
+  '@connor-works/config@https://codeload.github.com/wbconnor/connor-works-config/tar.gz/09ca7b9ae3ced5c43c4b559a6ffee5e159c6ac1c(eslint-config-next@16.4.0(@typescript-eslint/parser@8.71.1(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))':
     optionalDependencies:
       eslint: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
       eslint-config-next: 16.4.0(@typescript-eslint/parser@8.71.1(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)

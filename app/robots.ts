@@ -9,6 +9,16 @@ import { siteUrl } from '@/lib/site';
 export const childAppDisallow: Record<string, string[]> = {
   // meridian-underground
   'meridian-underground': ['/movie-night/', '/meridian-underground/admin/'],
+  // westerville-startup-guild: `*` is the guild city (e.g. westerville), so future cities are covered
+  'westerville-startup-guild': [
+    '/startup-guild/*/admin',
+    '/startup-guild/*/account',
+    '/startup-guild/*/welcome',
+    '/startup-guild/*/sign-in',
+    '/startup-guild/*/sign-up',
+    '/startup-guild/*/forgot-password',
+    '/startup-guild/*/reset-password',
+  ],
 };
 
 export default function robots(): MetadataRoute.Robots {

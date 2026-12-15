@@ -1,6 +1,7 @@
 # Nested repos (ARCHITECTURE.md §5.5)
 connor-works-config/
 meridian-underground/
+westerville-startup-guild/
 
 .next/
 pnpm-lock.yaml
