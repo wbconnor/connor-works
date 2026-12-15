@@ -281,7 +281,7 @@ The auth library manages its own tables for password hashes, sessions and email 
 - `source`: `community_thread` | `user_suggestion` | `owner` | `admin`, plus `source_note`
 - `added_by` (user, nullable for imported listings)
 - `published_at` (used for "new to the guild"; `created_at` is when the row was made, which may be before approval)
-- `search_vector` (generated `tsvector`, §7.1)
+- `search_vector` (`tsvector` kept up to date by app code, not a Postgres generated column, because it reads other tables; §7.1)
 - `deleted_at`, `deleted_by`
 
 "Claimed" isn't stored: a business is claimed when it has a verified ownership. Counts like number of locations are calculated, not stored.
@@ -364,6 +364,8 @@ Seed attributes include the identity attributes woman owned, minority owned, Bla
 
 `contact_email` is cleared 90 days after the submission is resolved.
 
+Child records (contacts, locations, service areas, categories, attributes) go into `proposed_data` and `base_data` through one generic list diff: rows added, removed and changed, keyed by row id, with a staleness check per row. Don't write special-case diff code for each kind. Later child records, such as products and services (§17), should fit the same diff without new queue logic.
+
 **notifications**: the in-app inbox (§11.1).
 - `user_id`, `kind` (e.g. `submission_approved`), `submission_id`, `business_id`, `message`, `read_at`, `emailed_at`
 
@@ -413,6 +415,8 @@ The directory will have hundreds of businesses, not millions. Postgres handles t
 - GIN indexes on `search_vector` and a trigram index on `name`.
 
 Search terms live in both places. Category `search_terms` cover synonyms for the whole category ("donut" finds every bakery). Business `keywords` cover what's specific to one business ("sourdough", "quinceañera"). Keywords are weighted below the name and capped at 10 so keyword stuffing doesn't pay, and owner changes to them trigger an after-the-fact review (§10.3).
+
+**Keep search ready for more result types.** Businesses are the only search results in v1, but products and services will become searchable later (§17). So keep the query-building code (normalizing, building the `tsquery`, category expansion) separate from the code that searches the `businesses` table, and have result cards take a typed result rather than a business row. Adding products should then mean a second search target and card type, not a rewrite.
 
 ### 7.2 Fuzzy mode (default)
 
@@ -772,6 +776,7 @@ Finalize the list during import (`DEPLOY.md` §1.1, step 2), when every business
 | Public endorsements ("likes") | Needs enough users to mean something, and a design that resists gaming |
 | Map view | Needs a map library and tiles. The list with distances covers the basic need |
 | Two-factor authentication | Better Auth supports it; add it once owners manage listings that matter to them |
+| Products and services search | Lets a search for "sourdough bagels" return the locally available products, not only the businesses. A large feature that needs its own design. v1 prepares for it (§6.5, §7.1), and business `keywords` cover the basic need until then. Expected shape: an `offerings` table (name, description, optional price, images, seasonal or availability info) with its own `search_vector`. Offering names also feed into their business's vector. Distance, service areas, attributes and other filters come from the parent business. Open questions: whether `keywords` stay as business tags or move into offerings; showing product and business results as separate sections, since a product match and a business that only matches through category expansion don't rank well against each other; falling back to business results while few listings are claimed; freshness rules for prices and availability (like §10.6); and after-the-fact review of owner changes (§10.3) that doesn't create one queue item per product |
 | Semantic search (embeddings) | Matches by meaning instead of words, so "something for my kid's birthday" could find party entertainers. Only worth it if curated search terms prove insufficient |
 | Public reviews or comments | Needs its own moderation design |
 | User-uploaded photos on suggestions | Moderation load |
