@@ -8,6 +8,6 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts', 'lib/**/*.test.ts', 'app/**/*.test.ts'],
     // Nested repos have their own tests
-    exclude: ['**/node_modules/**', 'connor-works-config/**', 'meridian-underground/**'],
+    exclude: ['**/node_modules/**', 'connor-works-config/**', 'meridian-underground/**', 'westerville-startup-guild/**'],
   },
 });

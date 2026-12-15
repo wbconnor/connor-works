@@ -25,4 +25,13 @@ export const projects: Project[] = [
     highlightColor: '#244653',
     listed: true,
   },
+  {
+    app: 'westerville-startup-guild',
+    title: 'Westerville Startup Guild',
+    description: 'A free directory of small, local businesses in and around Westerville, Ohio.',
+    href: '/startup-guild',
+    image: '/projects/placeholder.webp',
+    imageAlt: 'Placeholder image for Westerville Startup Guild',
+    listed: true,
+  },
 ];

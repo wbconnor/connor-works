@@ -101,7 +101,7 @@ From the workspace root:
 5. **Write `CLAUDE.md`** containing the single line `@AGENTS.md`.
 6. **Move the root page.** `create-next-app` generates `app/page.tsx` at `/`, which belongs to the main site. Move it to `app/<first prefix>/page.tsx`. Leave `app/layout.tsx` and `app/globals.css` where they are. Delete `app/favicon.ico`.
 7. **Set up `package.json`:**
-   - Scripts: `"dev": "next dev"`, `"build": "next build"`, `"start": "next start -H ::"`, `"lint": "eslint ."`, `"typecheck": "tsc --noEmit"`, `"test": "vitest run"`.
+   - Scripts: `"dev": "next dev"`, `"build": "next build"`, `"start": "next start -H ::"`, `"lint": "eslint ."`, `"typecheck": "next typegen && tsc --noEmit"` (`next typegen` generates global types such as `LayoutProps`, so typecheck passes on a fresh checkout before any build), `"test": "vitest run"`.
    - Keep the `packageManager` field that `create-next-app` set. CI's pnpm setup reads it.
 8. **Add `.env.example`:**
    - Every app: `SITE_URL=https://connor.works` and `ALLOWED_ORIGINS=localhost:3000`.

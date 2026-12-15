@@ -15,6 +15,7 @@ This repo (`wbconnor/connor-works`) is the **main site** for https://connor.work
 - The repo root is the main site.
 - Child apps are **separate git repos** cloned into subfolders and git-ignored here:
   - `meridian-underground/`: home theater site, movie collection and movie nights. It has its own `AGENTS.md` and `DESIGN.md`.
+  - `westerville-startup-guild/`: Westerville Startup Guild, a directory of small local businesses (`/startup-guild`). It has its own `AGENTS.md`, `DESIGN-v1.md` (the v1 spec) and `DESIGN.md` (the full vision).
 - `connor-works-config/` is also a separate git repo, ignored here: the shared config package every app installs by git tag. It has its own `AGENTS.md`.
 - Treat each nested folder as a separate project with its own `package.json`, lockfile, git history and commits. Run git commands for a child app inside its folder. Never commit nested repo files to this repo.
 

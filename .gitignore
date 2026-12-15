@@ -1,5 +1,6 @@
 # Nested repos (separate git repos, cloned into this workspace)
 meridian-underground/
+westerville-startup-guild/
 connor-works-config/
 
 # dependencies

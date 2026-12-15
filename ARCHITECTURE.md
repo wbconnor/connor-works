@@ -41,11 +41,15 @@ Railway project "connor-works"
  ├─ meridian-underground  (meridian-underground.railway.internal:3000)
  │    owns: /meridian-underground, /movie-night, /movie-collection, /mu-static
  │
+ ├─ westerville-startup-guild  (westerville-startup-guild.railway.internal:3000)
+ │    owns: /startup-guild, /wsg-static
+ │
  ├─ (future child apps…)
  │
  └─ Postgres  (one instance, shared)
       ├─ database: main_site              ← only if the main site needs one
       ├─ database: meridian_underground
+      ├─ database: westerville_startup_guild
       └─ database: <future app>
 
 Images: img.connor.works → Cloudflare R2 (separate from Railway)
@@ -69,6 +73,7 @@ The **source of truth** for URL ownership is the registry in the shared config p
 |---|---|---|---|---|---|---|
 | [`wbconnor/connor-works`](https://github.com/wbconnor/connor-works) (workspace root) | `main-site` | `/` and anything not listed below; `/robots.txt`, `/sitemap.xml`, `/favicon.ico` | *(none; uses `/_next`)* | `cw_` | `main_site` *(only if needed)* | Launching first |
 | [`wbconnor/meridian-underground`](https://github.com/wbconnor/meridian-underground) | `meridian-underground` | `/meridian-underground`, `/movie-night`, `/movie-collection` | `/mu-static` | `mu_` | `meridian_underground` | In development |
+| [`wbconnor/westerville-startup-guild`](https://github.com/wbconnor/westerville-startup-guild) | `westerville-startup-guild` | `/startup-guild` | `/wsg-static` | `wsg_` | `westerville_startup_guild` | In development |
 
 Local layout:
 
@@ -84,8 +89,11 @@ connor-works/                                  ← git repo: wbconnor/connor-wor
 ├── docker/postgres-init/01-databases.sql      ← local roles + databases (§11)
 ├── .claude/skills/new-child-app/              ← Claude Code skill: adds a child app end to end (§10)
 ├── connor-works-config/                       ← separate git repo: wbconnor/connor-works-config, ignored here (§2.1)
-└── meridian-underground/                      ← separate git repo: wbconnor/meridian-underground, ignored here
-    ├── DESIGN.md                              ← Meridian Underground design doc
+├── meridian-underground/                      ← separate git repo: wbconnor/meridian-underground, ignored here
+│   ├── DESIGN.md                              ← Meridian Underground design doc
+│   └── AGENTS.md, CLAUDE.md
+└── westerville-startup-guild/                 ← separate git repo: wbconnor/westerville-startup-guild, ignored here
+    ├── DESIGN-v1.md, DESIGN.md                ← Westerville Startup Guild v1 spec and full vision
     └── AGENTS.md, CLAUDE.md
 ```
 
