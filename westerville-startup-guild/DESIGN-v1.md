@@ -206,9 +206,11 @@ Draft copy, to be expanded by Brent. Bracketed text is a placeholder.
 >
 > **How listings work.** A listing marked "Managed by the owner" has been claimed and is kept up to date by the business itself. Other listings were created from community posts, so check the details with the business before you visit. If a listing is yours, you can claim it for free, update it, unpublish it or remove it. Anyone can report a problem or suggest an edit.
 >
-> **What we don't do.** There are no ads and no paid placement. Featured businesses rotate so every business gets a turn. We don't track you, sell your data or use tracking cookies. Insights for business owners are anonymous totals (see the privacy policy).
+> **What we don't do.** There are no ads and no paid placement. Featured businesses rotate so every business gets a turn. We don't track you, sell your data or use tracking cookies. Insights for business owners are anonymous totals (see the privacy policy). 
 >
-> **Who runs it.** [Brent to add: who you are and why you started the guild.]
+> User edit: In the future I hope to offer a paid option for businesses to access better Insights, and an option to allow users to turn on tracking -- but users would always be able to see their "tracking profile" so that they know what is being supplied to businesses.
+>
+> **Who runs it.** User edit: My name is Brent, and my greatest hope for this website is to be part of a movement to disrupt the Monopoly game which is currently running our lives. I hope that by making it easier for users to search small, local businesses we can take a chunk out of the mega corporations' bottom line. I believe that keeping our money in the community as much as possible is the best way to regrow what we're losing to the mega corps siphoning value out of our communities.
 >
 > **Get in touch.** Email guild@connor.works. To help keep your accounts safe, read [why we recommend a password manager]({base}/about/password-managers).
 
@@ -232,8 +234,6 @@ Draft copy:
 > - **[Bitwarden](https://bitwarden.com)**: free, open source and works on every device. A good place to start.
 > - **[1Password](https://1password.com)**: paid, polished, with good family plans.
 > - **[Proton Pass](https://proton.me/pass)**: free plan available, from the makers of Proton Mail.
-> - **[Apple Passwords](https://support.apple.com/guide/passwords/welcome/mac)**: built into iPhone, iPad and Mac.
-> - **[Google Password Manager](https://passwords.google.com)**: built into Chrome and Android.
 >
 > We don't earn anything from these links.
 

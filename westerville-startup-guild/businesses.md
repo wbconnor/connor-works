@@ -1,3 +1,8 @@
+# Business Seed Data
+[Note: Westerville Chamber of Comerce Business Directory](https://issuu.com/cityscenemediagroup/docs/2026_westerville_area_chamber_of_commerce_business)
+
+Businesses here were from a Facebook post
+
 Kyle Gessells
   ·
 Uptown Fence
